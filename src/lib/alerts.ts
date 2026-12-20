@@ -234,7 +234,6 @@ export function instantHeuristicScan(
     { regex: /\b(sim\s*(card)?|trai|telecom|number)\b.{0,40}\b(block|deactivate|disconnect|band|24\s*(hr|hour|ghante))\b/i, weight: 46, reason: "Fake TRAI / SIM deactivation threat." },
     { regex: /\b(update\s*immediately|account\s*will\s*be\s*blocked|avoid\s*suspension|within\s*24\s*hours|band\s*ho\s*jayega|abhi\s*update\s*karo|turant\s*click)\b/i, weight: 32, reason: "High-pressure urgency language." },
     { regex: /\b(parcel|package|india\s*post|dhl|bluedart|delhivery)\b.{0,45}\b(incomplete|address|warehouse|re-?delivery|customs|hold|stuck)\b/i, weight: 42, reason: "Fake parcel / courier delivery scam." },
-    { regex: /\b(share|send|bhejo|batao)\b.{0,20}\b(otp|upi\s*pin|mpin|cvv|card\s*number|password)\b/i, weight: 60, reason: "Directly asks you to share OTP, PIN, or CVV." },
     { regex: /\b(scan\s*qr|qr\s*code|enter\s*(upi\s*)?pin\s*to\s*receive|pin\s*daalo\s*paisa)\b/i, weight: 52, reason: "UPI QR / PIN receive-money trap." },
     { regex: /\b(video\s*leak|sextortion|webcam|blackmail|nude|delete\s*video)\b/i, weight: 60, reason: "Extortion / blackmail threat pattern." },
     { regex: /\b(link\s*par\s*click|click\s*here\s*to\s*claim|tap\s*below\s*to\s*verify|is\s*link\s*se)\b/i, weight: 28, reason: "Pushes you to click a suspicious link." },
@@ -256,6 +255,19 @@ export function instantHeuristicScan(
       score += rule.weight;
       reasons.push(rule.reason);
     }
+  }
+  // Ignore legitimate warnings like "Do NOT share this OTP with anyone" / "OTP kisi ko mat batana"
+  const textWithoutSafeWarnings = text.replace(
+    /\b(do\s+not|don'?t|never|avoid|please\s+do\s+not|please\s+don'?t)\s+(ever\s+)?(share|send|disclose|give|tell)\b.{0,30}\b(otp|upi\s*pin|mpin|cvv|password)\b|\b(otp|upi\s*pin|mpin|cvv)\b.{0,25}\b(kisi\s+ko\s+)?(mat\s+bata\w*|mat\s+bhej\w*|share\s+na\s+kar\w*)/gi,
+    " "
+  );
+  if (
+    /\b(share|send|tell|give|bhejo|batao|bata\s*do)\b.{0,20}\b(otp|upi\s*pin|mpin|cvv|password)\b|\b(otp|upi\s*pin|mpin|cvv)\b.{0,18}\b(bhejo|batao|bata\s*do)\b/i.test(
+      textWithoutSafeWarnings
+    )
+  ) {
+    score += 60;
+    reasons.push("Directly asks you to share OTP, PIN, or CVV.");
   }
   for (const rule of spamRules) {
     if (rule.regex.test(text) || (cleanSender && rule.regex.test(cleanSender))) {

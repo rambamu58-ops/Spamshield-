@@ -69,8 +69,6 @@ object SpamDetector {
             Pair(55, "Direct APK / risky file download"),
         Regex("""\b(wedding|sha?di|pm\s*kisan|yojana|e-?challan|rto)\b.{0,45}\b(apk|download|install|click|link|fine)\b""", RegexOption.IGNORE_CASE) to
             Pair(48, "APK / e-challan / fake yojana lure"),
-        Regex("""\b(share|send|bhejo|batao)\b.{0,20}\b(otp|upi\s*pin|mpin|cvv|password)\b""", RegexOption.IGNORE_CASE) to
-            Pair(60, "Asks for OTP, PIN, or CVV"),
         Regex("""\b(scan\s*qr|enter\s*(upi\s*)?pin\s*to\s*receive|pin\s*daalo\s*paisa)\b""", RegexOption.IGNORE_CASE) to
             Pair(52, "UPI QR / PIN receive-money trap"),
         Regex("""\b(sim|trai)\b.{0,40}\b(block|deactivate|band|24\s*(hr|hour|ghante))\b""", RegexOption.IGNORE_CASE) to
@@ -166,6 +164,20 @@ object SpamDetector {
                 score += info.first
                 reasons += info.second
             }
+        }
+        // Check for actual OTP/PIN/CVV requests while ignoring safety warnings like "Do NOT share this OTP"
+        val negatedSafetyWarning = Regex(
+            """\b(do\s+not|don'?t|never|avoid|please\s+do\s+not|please\s+don'?t)\s+(ever\s+)?(share|send|disclose|give|tell)\b.{0,30}\b(otp|upi\s*pin|mpin|cvv|password)\b|\b(otp|upi\s*pin|mpin|cvv)\b.{0,25}\b(kisi\s+ko\s+)?(mat\s+bata\w*|mat\s+bhej\w*|share\s+na\s+kar\w*)""",
+            RegexOption.IGNORE_CASE
+        )
+        val textWithoutSafeWarnings = negatedSafetyWarning.replace(text, " ")
+        val asksForSecret = Regex(
+            """\b(share|send|tell|give|bhejo|batao|bata\s*do)\b.{0,20}\b(otp|upi\s*pin|mpin|cvv|password)\b|\b(otp|upi\s*pin|mpin|cvv)\b.{0,18}\b(bhejo|batao|bata\s*do)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        if (asksForSecret.containsMatchIn(textWithoutSafeWarnings)) {
+            score += 60
+            reasons += "Asks for OTP, PIN, or CVV"
         }
         for ((pattern, info) in spamPatterns) {
             if (pattern.containsMatchIn(text)) {
