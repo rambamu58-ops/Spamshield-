@@ -76,7 +76,13 @@ object SpamDetector {
         Regex("""\b(sim|trai)\b.{0,40}\b(block|deactivate|band|24\s*(hr|hour|ghante))\b""", RegexOption.IGNORE_CASE) to
             Pair(46, "Fake SIM/TRAI deactivation threat"),
         Regex("""\b(reward\s*points?|income\s*tax|itr|tax\s*refund)\b.{0,35}\b(expire|redeem|claim|click|link)\b""", RegexOption.IGNORE_CASE) to
-            Pair(44, "Fake reward point / tax refund lure")
+            Pair(44, "Fake reward point / tax refund lure"),
+        Regex("""\b(drive\.google\.com|mediafire\.com|mega\.nz|dropbox\.com|wetransfer\.com|anonfiles|gofile\.io|t\.me)\b""", RegexOption.IGNORE_CASE) to
+            Pair(38, "Suspicious external file-download link (Drive/cloud host)"),
+        Regex("""\.(zip|rar|7z|docm|xlsm|html?)\b""", RegexOption.IGNORE_CASE) to
+            Pair(42, "Risky archive or macro-enabled file extension"),
+        Regex("""\b(file|document|photo|card|video|pdf|invoice|bill|list|statement)\b.{0,35}\b(bheja|bhej\s*raha|bhej\s*rahi|download|install|open\s*karo|kholo|dekh\s*lo)\b""", RegexOption.IGNORE_CASE) to
+            Pair(34, "Pushes you to download or open an unsolicited file")
     )
 
     private val spamPatterns = listOf(

@@ -238,6 +238,9 @@ export function instantHeuristicScan(
     { regex: /\b(scan\s*qr|qr\s*code|enter\s*(upi\s*)?pin\s*to\s*receive|pin\s*daalo\s*paisa)\b/i, weight: 52, reason: "UPI QR / PIN receive-money trap." },
     { regex: /\b(video\s*leak|sextortion|webcam|blackmail|nude|delete\s*video)\b/i, weight: 60, reason: "Extortion / blackmail threat pattern." },
     { regex: /\b(link\s*par\s*click|click\s*here\s*to\s*claim|tap\s*below\s*to\s*verify|is\s*link\s*se)\b/i, weight: 28, reason: "Pushes you to click a suspicious link." },
+    { regex: /\b(drive\.google\.com|mediafire\.com|mega\.nz|dropbox\.com|wetransfer\.com|gofile\.io|t\.me)\b/i, weight: 38, reason: "Suspicious external file-download link (Drive / cloud host)." },
+    { regex: /\.(zip|rar|7z|docm|xlsm|html?)\b/i, weight: 42, reason: "Risky archive or macro-enabled file attachment." },
+    { regex: /\b(file|document|photo|card|video|pdf|invoice|bill|list|statement)\b.{0,35}\b(bheja|bhej\s*raha|bhej\s*rahi|download|install|open\s*karo|kholo|dekh\s*lo)\b/i, weight: 34, reason: "Pushes you to download or open an unsolicited file." },
   ];
 
   const spamRules: Array<{ regex: RegExp; weight: number; reason: string }> = [
