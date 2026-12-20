@@ -30,13 +30,17 @@ export function AlertToast({ alert, onDismiss, onReview }: AlertToastProps) {
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className={`text-sm font-bold ${s.textClass}`}>{alert.title}</span>
+              <span className={`text-sm font-bold ${s.textClass}`}>
+                {alert.callerTag ? `${alert.callerTag} · ` : ""}
+                {alert.title}
+              </span>
               <span className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
                 {alert.riskScore}/100
               </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                · {alert.channel}
-              </span>
+            </div>
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              {alert.channel}
+              {alert.sender ? ` · ${alert.sender}` : ""}
             </div>
 
             {alert.reasons.length > 0 ? (
@@ -48,6 +52,11 @@ export function AlertToast({ alert, onDismiss, onReview }: AlertToastProps) {
                 {alert.message}
               </p>
             )}
+            {alert.learnedNote && alert.reasons[0] !== alert.learnedNote ? (
+              <p className="mt-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                {alert.learnedNote}
+              </p>
+            ) : null}
 
             <div className="mt-2.5 flex items-center gap-3">
               <button

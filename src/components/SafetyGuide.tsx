@@ -1,31 +1,15 @@
 import { useState } from "react";
-import { Check, Copy, Download, PhoneCall, Smartphone } from "lucide-react";
-import androidManifest from "../../android-app/AndroidManifest.xml?raw";
-import spamDetectorKt from "../../android-app/SpamDetector.kt?raw";
-import alertNotifierKt from "../../android-app/AlertNotifier.kt?raw";
-import smsReceiverKt from "../../android-app/SmsReceiver.kt?raw";
-import whatsappServiceKt from "../../android-app/WhatsAppNotificationService.kt?raw";
-import mainActivityKt from "../../android-app/MainActivity.kt?raw";
-import androidReadme from "../../android-app/README.md?raw";
+import { Check, Copy, Download, Globe, PhoneCall, Smartphone } from "lucide-react";
 import { INDIA_SCAM_GUIDE, OFFICIAL_INDIA_HELPLINES } from "../data/presets";
 import { PYTHON_ANALYZER_CODE } from "../data/pythonScript";
-
-const ANDROID_FILES = [
-  { name: "README.md", content: androidReadme },
-  { name: "AndroidManifest.xml", content: androidManifest },
-  { name: "SmsReceiver.kt", content: smsReceiverKt },
-  { name: "WhatsAppNotificationService.kt", content: whatsappServiceKt },
-  { name: "SpamDetector.kt", content: spamDetectorKt },
-  { name: "AlertNotifier.kt", content: alertNotifierKt },
-  { name: "MainActivity.kt", content: mainActivityKt },
-];
+import { PWAInstallButton } from "./PWAInstallButton";
+import { ShareLinkButton } from "./ShareLinkButton";
 
 export function SafetyGuide() {
   const [copiedPy, setCopiedPy] = useState(false);
-  const [selectedAndroidIdx, setSelectedAndroidIdx] = useState(0);
-  const [copiedAndroid, setCopiedAndroid] = useState(false);
 
-  const selectedAndroidFile = ANDROID_FILES[selectedAndroidIdx];
+  const currentUrl =
+    typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}` : "";
 
   const handleCopyPython = async () => {
     try {
@@ -43,28 +27,6 @@ export function SafetyGuide() {
     const a = document.createElement("a");
     a.href = url;
     a.download = "spamshield_url_analyzer.py";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleCopyAndroid = async () => {
-    try {
-      await navigator.clipboard.writeText(selectedAndroidFile.content);
-      setCopiedAndroid(true);
-      setTimeout(() => setCopiedAndroid(false), 2000);
-    } catch {
-      setCopiedAndroid(false);
-    }
-  };
-
-  const handleDownloadAndroidFile = () => {
-    const blob = new Blob([selectedAndroidFile.content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = selectedAndroidFile.name;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -188,77 +150,58 @@ export function SafetyGuide() {
         </div>
       </section>
 
-      {/* Native Android Truecaller-Style App (Kotlin) */}
+      {/* Web Link & App Install (No APK required) */}
       <section
-        aria-labelledby="android-module-heading"
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+        aria-labelledby="web-app-install-heading"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5"
       >
-        <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h2
-              id="android-module-heading"
-              className="inline-flex items-center gap-2 text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100"
-            >
-              <Smartphone className="w-5 h-5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-              Truecaller-Style Android App (Kotlin)
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-              Complete native Android starter files (<span className="font-mono">android-app/</span>) using <span className="font-mono">SmsReceiver</span> and <span className="font-mono">NotificationListenerService</span> to auto-detect incoming SMS & WhatsApp messages with vibration, voice alerts, and popup banners. Build the APK in Android Studio.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyAndroid}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {copiedAndroid ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  Copy file
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadAndroidFile}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Download {selectedAndroidFile.name}
-            </button>
-          </div>
+        <div>
+          <h2
+            id="web-app-install-heading"
+            className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100"
+          >
+            Use as a web link or install as an app
+          </h2>
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            No APK file required and no Play Protect warning — works safely with Android Advanced Protection turned on.
+          </p>
         </div>
 
-        <div className="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-1.5">
-          {ANDROID_FILES.map((file, idx) => (
-            <button
-              key={file.name}
-              type="button"
-              onClick={() => {
-                setSelectedAndroidIdx(idx);
-                setCopiedAndroid(false);
-              }}
-              className={`min-h-[34px] px-3 text-xs font-mono rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                idx === selectedAndroidIdx
-                  ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 font-semibold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800"
-              }`}
-            >
-              {file.name}
-            </button>
-          ))}
-        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Globe className="w-4 h-4 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                Open or share link
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Open SpamShield AI in any browser on your phone or laptop, or share the link with family.
+              </p>
+              {currentUrl ? (
+                <div className="font-mono text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 break-all">
+                  {currentUrl}
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <ShareLinkButton label="Share website link" />
+            </div>
+          </div>
 
-        <div className="bg-slate-950 text-slate-200 p-4 sm:p-5 overflow-x-auto max-h-[400px]">
-          <pre className="font-mono text-xs leading-relaxed">
-            <code>{selectedAndroidFile.content}</code>
-          </pre>
+          <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Smartphone className="w-4 h-4 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                Install on home screen
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Adds SpamShield AI to your phone home screen or laptop like a regular app straight from Chrome, Edge, or Safari.
+              </p>
+            </div>
+            <div>
+              <PWAInstallButton />
+            </div>
+          </div>
         </div>
       </section>
 

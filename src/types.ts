@@ -10,14 +10,25 @@ export interface AlertSettings {
   voice: boolean;
   notifications: boolean;
   autoScanOnPaste: boolean;
+  messageReadPermission: boolean;
+  autoReadClipboardOnFocus: boolean;
   language: "hi" | "en";
 }
+
+export type CallerTag =
+  | "Scam / Phishing"
+  | "Spam"
+  | "Promotion"
+  | "Company / Bank"
+  | "Safe";
 
 export interface IncomingAlert {
   id: string;
   verdict: Verdict;
   riskScore: number;
   title: string;
+  callerTag?: CallerTag;
+  learnedNote?: string;
   message: string;
   channel: MessageChannel;
   sender?: string;

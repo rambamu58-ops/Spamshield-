@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -22,14 +23,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var statusView: TextView
+    private lateinit var statsView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AlertNotifier.ensureChannels(this)
 
+        val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 80, 48, 48)
+            setPadding(48, 72, 48, 64)
         }
 
         val title = TextView(this).apply {
@@ -38,7 +41,11 @@ class MainActivity : AppCompatActivity() {
         }
         statusView = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 24, 0, 32)
+            setPadding(0, 20, 0, 12)
+        }
+        statsView = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, 28)
         }
 
         val requestBtn = Button(this).apply {
@@ -51,6 +58,30 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
         }
+        val testCompanyBtn = Button(this).apply {
+            text = "Test Company / Bank Alert"
+            setOnClickListener {
+                val sample = SpamDetector.analyze(
+                    sender = "VM-HDFCBK",
+                    body = "482910 is your OTP for Rs 1,250 at SWIGGY. Do NOT share this OTP.",
+                    channel = "SMS"
+                )
+                AlertNotifier.triggerAlert(this@MainActivity, sample, alertOnSafe = true)
+                updateStatus()
+            }
+        }
+        val testPromoBtn = Button(this).apply {
+            text = "Test Promotion Alert"
+            setOnClickListener {
+                val sample = SpamDetector.analyze(
+                    sender = "AX-LOANPR-P",
+                    body = "Festive Offer! Pre-approved loan with FLAT 20% OFF processing fee. Reply STOP to opt out.",
+                    channel = "SMS"
+                )
+                AlertNotifier.triggerAlert(this@MainActivity, sample, alertOnSafe = true)
+                updateStatus()
+            }
+        }
         val testPhishingBtn = Button(this).apply {
             text = "Test Phishing Vibration + Voice Alert"
             setOnClickListener {
@@ -60,15 +91,28 @@ class MainActivity : AppCompatActivity() {
                     channel = "SMS"
                 )
                 AlertNotifier.triggerAlert(this@MainActivity, sample, alertOnSafe = true)
+                updateStatus()
+            }
+        }
+        val resetBtn = Button(this).apply {
+            text = "Reset Learned Memory"
+            setOnClickListener {
+                LearnedStore.reset(this@MainActivity)
+                updateStatus()
             }
         }
 
         root.addView(title)
         root.addView(statusView)
+        root.addView(statsView)
         root.addView(requestBtn)
         root.addView(notifAccessBtn)
+        root.addView(testCompanyBtn)
+        root.addView(testPromoBtn)
         root.addView(testPhishingBtn)
-        setContentView(root)
+        root.addView(resetBtn)
+        scroll.addView(root)
+        setContentView(scroll)
         updateStatus()
     }
 
@@ -88,15 +132,24 @@ class MainActivity : AppCompatActivity() {
         permissionLauncher.launch(perms.toTypedArray())
     }
 
+    private fun isNotificationListenerEnabled(): Boolean {
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        return flat.contains(packageName)
+    }
+
     private fun updateStatus() {
         val smsGranted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
-        statusView.text = if (smsGranted) {
-            "SMS Guard: ACTIVE — Incoming SMS will auto-scan, vibrate, and speak alerts."
-        } else {
-            "SMS Guard: Needs permission. Tap step 1 below, then enable step 2 for WhatsApp."
-        }
+        val waGranted = isNotificationListenerEnabled()
+
+        val smsLine = if (smsGranted) "SMS Guard: ACTIVE" else "SMS Guard: Needs permission (tap step 1)"
+        val waLine = if (waGranted) "WhatsApp Guard: ACTIVE" else "WhatsApp Guard: Off (tap step 2)"
+        statusView.text = "$smsLine\n$waLine"
+
+        val total = LearnedStore.totalLearned(this)
+        val senders = LearnedStore.totalSenders(this)
+        statsView.text = "On-device memory: $total messages learned · $senders senders remembered"
     }
 }

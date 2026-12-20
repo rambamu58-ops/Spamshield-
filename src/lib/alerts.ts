@@ -1,5 +1,6 @@
 import { analyzeMessageUrls } from "./analyzer";
-import type { AlertSettings, IncomingAlert, MessageChannel, Verdict } from "../types";
+import { predictFromLearned } from "./learner";
+import type { AlertSettings, CallerTag, IncomingAlert, MessageChannel, Verdict } from "../types";
 
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   vibrate: true,
@@ -7,6 +8,8 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   voice: true,
   notifications: true,
   autoScanOnPaste: true,
+  messageReadPermission: false,
+  autoReadClipboardOnFocus: false,
   language: "hi",
 };
 
@@ -85,14 +88,26 @@ export function playAlertSound(verdict: Verdict): void {
   }
 }
 
-export function getSpokenMessage(verdict: Verdict, riskScore: number, language: "hi" | "en", category?: string): string {
+export function getSpokenMessage(
+  verdict: Verdict,
+  riskScore: number,
+  language: "hi" | "en",
+  category?: string,
+  callerTag?: CallerTag
+): string {
   const safeScore = Math.round(riskScore);
   if (language === "hi") {
     if (verdict === "phishing") {
       return `Khatra! Yeh phishing scam message hai. Risk score ${safeScore} out of 100. Koi link mat kholo aur OTP ya UPI PIN share mat karo.`;
     }
+    if (callerTag === "Promotion") {
+      return `Dhyan dein! Yeh promotional ya marketing message lag raha hai. Zaroori na ho to offer link par click mat karo.`;
+    }
     if (verdict === "spam") {
       return `Savdhaan! Yeh spam ya suspicious message lag raha hai. Risk score ${safeScore}. Anjaan link par click mat karo.`;
+    }
+    if (callerTag === "Company / Bank") {
+      return `Yeh verified company ya bank ka normal alert lag raha hai. Phir bhi OTP kisi ko mat batana.`;
     }
     return `Yeh message safe lag raha hai. Risk score ${safeScore}. Phir bhi apna OTP kisi ko mat batana.`;
   }
@@ -101,8 +116,14 @@ export function getSpokenMessage(verdict: Verdict, riskScore: number, language: 
   if (verdict === "phishing") {
     return `Warning! Phishing threat detected${label}. Risk score ${safeScore} out of 100. Do not open any link or share your OTP or UPI PIN.`;
   }
+  if (callerTag === "Promotion") {
+    return `Heads up! This looks like a promotional or marketing message. Ignore it unless you requested this offer.`;
+  }
   if (verdict === "spam") {
     return `Caution! This looks like spam${label}. Risk score ${safeScore} out of 100. Avoid tapping unfamiliar links.`;
+  }
+  if (callerTag === "Company / Bank") {
+    return `This appears to be a routine message from a company or bank. Still keep your OTP private.`;
   }
   return `This message appears safe. Risk score ${safeScore} out of 100. Always keep your OTP private.`;
 }
@@ -165,12 +186,14 @@ export function triggerAlertEffects(alert: IncomingAlert, settings: AlertSetting
     speakVerdict(alert.spokenText, settings.language);
   }
   if (settings.notifications) {
+    const tag = alert.callerTag ? `[${alert.callerTag}] ` : "";
+    const senderLabel = alert.sender ? ` · ${alert.sender}` : "";
     const headline =
       alert.verdict === "phishing"
-        ? `PHISHING ALERT (${alert.riskScore}/100) — ${alert.title}`
+        ? `${tag}${alert.title} (${alert.riskScore}/100)${senderLabel}`
         : alert.verdict === "spam"
-        ? `Spam Warning (${alert.riskScore}/100) — ${alert.title}`
-        : `Safe Message (${alert.riskScore}/100)`;
+        ? `${tag}${alert.title} (${alert.riskScore}/100)${senderLabel}`
+        : `${tag}${alert.title}${senderLabel}`;
     sendBrowserNotification(headline, alert.message.slice(0, 140), alert.verdict);
   }
 }
@@ -256,27 +279,110 @@ export function instantHeuristicScan(
     score = Math.max(0, score - 25);
   }
 
+  // Truecaller-style Indian DLT sender header & promotional detection
+  const dltHeaderMatch = /^[A-Z]{2}-([A-Z0-9]{4,9})(?:-([PTSG]))?$/i.exec(cleanSender);
+  const dltSuffix = dltHeaderMatch?.[2]?.toUpperCase();
+  const isKnownCompanyHeader = Boolean(
+    dltHeaderMatch &&
+      /(HDFC|SBI|ICICI|AXIS|KOTAK|PNB|BOB|INDUS|PAYTM|PHNPE|GPAY|SWIGGY|ZOMATO|AMAZON|AMZN|FLPKRT|AIRTEL|JIO|VODA|VI|BSNL|UBER|OLA|IRCTC|INDPST|UIDAI|EPFO|ITD|MYNTRA|MEESHO|NYKAA|BLUDRT|DLHVRY)/i.test(
+        dltHeaderMatch[1]
+      )
+  );
+  const isPromoHeader = dltSuffix === "P";
+  const hasPromoKeywords =
+    /\b(flat\s*\d+\s*%|up\s*to\s*\d+\s*%\s*off|discount|coupon|promo\s*code|mega\s*sale|festive\s*offer|limited\s*(time|period|festive)\s*offer|buy\s*1\s*get\s*1|t&c\s*apply|reply\s*stop|unsubscribe|opt\s*out|pre.?approved|special\s*offer|claim\s*now)\b/i.test(
+      text
+    );
+  const isCompanyAlertText =
+    /\b(otp\s+for|debited|credited|avl\s*bal|available\s*balance|order\s+(confirmed|shipped|delivered)|out\s+for\s+delivery|bill\s+generated|statement\s+ready)\b/i.test(
+      text
+    );
+
+  if ((isPromoHeader || hasPromoKeywords) && score < 60) {
+    score = Math.max(score, 32);
+    reasons.push(
+      isPromoHeader
+        ? `Sent from a promotional DLT header (${cleanSender}).`
+        : "Contains promotional / marketing offer keywords."
+    );
+  }
+
+  // Consult on-device learned patterns from previously scanned or corrected messages
+  const learned = predictFromLearned(cleanSender, text);
+  let learnedNote: string | undefined;
+  if (learned) {
+    learnedNote = learned.reason;
+    // Never let learned "Safe" downgrade a clear high-risk phishing rule/URL
+    if (score < 60) {
+      if (learned.tag === "Scam / Phishing" && learned.confidence >= 60) {
+        score = Math.max(score, 72);
+        reasons.unshift(learned.reason);
+      } else if (learned.tag === "Spam" && learned.confidence >= 60) {
+        score = Math.max(score, 40);
+        reasons.unshift(learned.reason);
+      } else if (learned.tag === "Promotion" && learned.confidence >= 55) {
+        score = Math.max(score, 32);
+        reasons.unshift(learned.reason);
+      } else {
+        reasons.push(learned.reason);
+      }
+    }
+  }
+
   // Deduplicate reasons
   const uniqueReasons = Array.from(new Set(reasons));
 
   const finalScore = Math.max(0, Math.min(100, score));
   const verdict: Verdict = finalScore >= 60 ? "phishing" : finalScore >= 25 ? "spam" : "safe";
-  const title =
-    verdict === "phishing"
-      ? "Phishing Risk Detected"
-      : verdict === "spam"
-      ? "Likely Spam Message"
-      : "Looks Safe (Quick Check)";
+
+  let callerTag: CallerTag;
+  let title: string;
+  if (verdict === "phishing") {
+    callerTag = "Scam / Phishing";
+    title = "Phishing Risk Detected";
+  } else if (
+    isPromoHeader ||
+    (hasPromoKeywords && verdict === "spam") ||
+    (learned?.tag === "Promotion" && learned.confidence >= 55)
+  ) {
+    callerTag = "Promotion";
+    title = "Promotional / Marketing Message";
+  } else if (verdict === "spam") {
+    callerTag = "Spam";
+    title = "Likely Spam Message";
+  } else if (
+    isKnownCompanyHeader ||
+    dltSuffix === "S" ||
+    dltSuffix === "T" ||
+    dltSuffix === "G" ||
+    (isCompanyAlertText && !looksLikePersonalMobile) ||
+    (learned?.tag === "Company / Bank" && learned.confidence >= 60)
+  ) {
+    callerTag = "Company / Bank";
+    title = "Company / Bank Alert";
+    if (uniqueReasons.length === 0) {
+      uniqueReasons.push(
+        cleanSender
+          ? `Matches official service header pattern (${cleanSender}) with no scam links.`
+          : "Looks like a routine service or transaction alert."
+      );
+    }
+  } else {
+    callerTag = "Safe";
+    title = "Looks Safe (Quick Check)";
+  }
 
   return {
     id: `alert_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     verdict,
     riskScore: finalScore,
     title,
+    callerTag,
+    learnedNote,
     message: text,
     channel,
     sender: cleanSender || undefined,
     reasons: uniqueReasons.slice(0, 3),
-    spokenText: getSpokenMessage(verdict, finalScore, language),
+    spokenText: getSpokenMessage(verdict, finalScore, language, undefined, callerTag),
   };
 }

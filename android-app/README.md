@@ -1,23 +1,21 @@
 # SpamShield AI — Native Android App (Truecaller-Style Auto-Alert)
 
-These Kotlin files give you **true automatic background alerts** the exact moment an **SMS** or **WhatsApp** message arrives on your Android phone — vibrating, speaking aloud in Hinglish, and showing a popup warning banner before you even tap the message.
+These Kotlin files give you **true automatic background alerts** the exact moment an **SMS** or **WhatsApp** message arrives on your Android phone — classifying **Company / Bank**, **Promotion**, **Spam**, **Scam / Phishing**, and **Safe**, learning senders locally on-device, vibrating, speaking aloud in Hinglish, and showing a popup warning banner before you even tap the message.
 
-## Setup in Android Studio (5 minutes)
+## Option A — Cloud APK Build via GitHub Actions (No Android Studio needed)
 
-1. Open **Android Studio** → **New Project** → **Empty Views Activity**.
-   - Language: **Kotlin**
-   - Package name: `com.spamshield.ai`
-   - Minimum SDK: **API 26 (Android 8.0)**
+1. Push/sync this repo to GitHub.
+2. Open the **Actions** tab on GitHub → **Build SpamShield AI Android APK**.
+3. Wait for the green tick (`✓`), tap the run, and scroll to **Artifacts → `SpamShield-AI-APK`**.
+4. Download, unzip, and install `app-debug.apk` on an Android phone (note: Android Advanced Protection blocks sideloaded APKs outside Google Play Store).
+
+## Option B — Build in Android Studio
+
+1. Open **Android Studio** → **New Project** → **Empty Views Activity** (Kotlin, package `com.spamshield.ai`, Min SDK 26).
 2. Replace `app/src/main/AndroidManifest.xml` with `AndroidManifest.xml` from this folder.
-3. Copy these 5 Kotlin files into `app/src/main/java/com/spamshield/ai/`:
-   - `SpamDetector.kt`
-   - `AlertNotifier.kt`
-   - `SmsReceiver.kt`
-   - `WhatsAppNotificationService.kt`
-   - `MainActivity.kt`
-4. Ensure `androidx.core:core-ktx` and `com.google.android.material:material` are in `app/build.gradle.kts` (included by default).
-5. Connect your Android phone (or click **Build → Build APK**) and install the APK.
-6. Open **SpamShield AI** on your phone:
+3. Copy all 6 `.kt` files (`SpamDetector.kt`, `LearnedStore.kt`, `AlertNotifier.kt`, `SmsReceiver.kt`, `WhatsAppNotificationService.kt`, `MainActivity.kt`) into `app/src/main/java/com/spamshield/ai/`.
+4. Build the APK (`Build → Build APK`) or a signed `.aab` (`Build → Generate Signed Bundle`) for Google Play Console Internal Testing.
+5. Open **SpamShield AI** on your phone:
    - Tap **1. Allow SMS & Alert Permissions** → Allow.
    - Tap **2. Enable WhatsApp Notification Guard** → turn **SpamShield WhatsApp Guard** ON.
-   - Tap **Test Phishing Vibration + Voice Alert** to verify it works!
+   - Test with the **Company / Bank**, **Promotion**, and **Phishing** buttons!

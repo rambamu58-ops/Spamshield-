@@ -6,7 +6,7 @@ import android.service.notification.StatusBarNotification
 
 /**
  * Monitors incoming WhatsApp & WhatsApp Business message notifications in real time,
- * scans them before you open the chat, and triggers vibration + voice + alert banner.
+ * checks learned sender memory + rules locally, and triggers vibration + voice + alert banner.
  */
 class WhatsAppNotificationService : NotificationListenerService() {
 
@@ -22,10 +22,13 @@ class WhatsAppNotificationService : NotificationListenerService() {
         // Ignore summary lines like "3 new messages"
         if (text.isBlank() || text.contains("new messages", ignoreCase = true)) return
 
+        val learned = LearnedStore.predictSender(this, sender)
         val report = SpamDetector.analyze(
             sender = sender,
             body = text,
-            channel = "WhatsApp"
+            channel = "WhatsApp",
+            learnedTag = learned?.tag,
+            learnedCount = learned?.count ?: 0
         )
         AlertNotifier.triggerAlert(this, report, alertOnSafe = false)
     }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, BellRing, Smartphone, Volume2, Vibrate } from "lucide-react";
+import { Bell, BellRing, Brain, ShieldCheck, Smartphone, Trash2, Volume2, Vibrate } from "lucide-react";
 import { MESSAGE_PRESETS } from "../data/presets";
 import {
   canVibrate,
@@ -9,6 +9,7 @@ import {
   requestNotificationPermission,
 } from "../lib/alerts";
 import { getVerdictStyles } from "../lib/analyzer";
+import { ALL_CALLER_TAGS, clearLearnedMemory, getLearnerStats } from "../lib/learner";
 import type { AlertSettings, IncomingAlert, SamplePreset, Verdict } from "../types";
 
 interface LiveGuardProps {
@@ -21,10 +22,33 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">(
     () => getNotificationPermission()
   );
+  const [learnerStats, setLearnerStats] = useState(() => getLearnerStats());
   const vibrationSupported = canVibrate();
 
   const toggle = (key: keyof Omit<AlertSettings, "language">) => {
+    if (key === "messageReadPermission" && settings.messageReadPermission) {
+      // Turning off read permission also turns off auto clipboard check
+      onUpdateSettings({
+        ...settings,
+        messageReadPermission: false,
+        autoReadClipboardOnFocus: false,
+      });
+      return;
+    }
+    if (key === "autoReadClipboardOnFocus" && !settings.messageReadPermission) {
+      // Require read permission first
+      onUpdateSettings({
+        ...settings,
+        messageReadPermission: true,
+        autoReadClipboardOnFocus: true,
+      });
+      return;
+    }
     onUpdateSettings({ ...settings, [key]: !settings[key] });
+  };
+
+  const handleResetLearned = () => {
+    setLearnerStats(clearLearnedMemory());
   };
 
   const handleEnableNotifications = async () => {
@@ -35,18 +59,45 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
     }
   };
 
-  const fireTestAlert = (verdict: Verdict) => {
-    const score = verdict === "phishing" ? 95 : verdict === "spam" ? 45 : 5;
+  const fireTestAlert = (mode: Verdict | "promo" | "company") => {
+    const verdict: Verdict =
+      mode === "promo" ? "spam" : mode === "company" ? "safe" : mode;
+    const callerTag =
+      mode === "phishing"
+        ? "Scam / Phishing"
+        : mode === "promo"
+        ? "Promotion"
+        : mode === "spam"
+        ? "Spam"
+        : mode === "company"
+        ? "Company / Bank"
+        : "Safe";
+    const score =
+      mode === "phishing" ? 95 : mode === "spam" ? 45 : mode === "promo" ? 32 : 5;
     const title =
-      verdict === "phishing"
+      mode === "phishing"
         ? "Phishing Risk Detected"
-        : verdict === "spam"
+        : mode === "promo"
+        ? "Promotional / Marketing Message"
+        : mode === "spam"
         ? "Likely Spam Message"
+        : mode === "company"
+        ? "Company / Bank Alert"
         : "Looks Safe";
+    const sender =
+      mode === "phishing"
+        ? "+91 81004 92318"
+        : mode === "promo"
+        ? "AX-LOANPR-P"
+        : mode === "spam"
+        ? "+44 7700 900412"
+        : "VM-HDFCBK";
     const sampleMsg =
-      verdict === "phishing"
+      mode === "phishing"
         ? "Dear customer, your SBI YONO KYC expires today. Update at http://sbi-kyc-update.xyz/verify"
-        : verdict === "spam"
+        : mode === "promo"
+        ? "Festive Offer! Pre-approved loan with FLAT 20% OFF processing fee. Limited time offer. Reply STOP to opt out."
+        : mode === "spam"
         ? "Part-time job: earn Rs 5,000/day liking videos. Join https://tinyurl.com/daily-task-india"
         : "482910 is your OTP for Rs 1,250 at SWIGGY. Do NOT share this OTP. Official: https://www.hdfcbank.com";
 
@@ -55,15 +106,19 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
       verdict,
       riskScore: score,
       title,
+      callerTag,
+      sender,
       message: sampleMsg,
-      channel: verdict === "spam" ? "WhatsApp" : "SMS",
+      channel: mode === "spam" ? "WhatsApp" : "SMS",
       reasons:
-        verdict === "phishing"
+        mode === "phishing"
           ? ["Spoofed SBI domain on .xyz with urgent KYC blocking threat."]
-          : verdict === "spam"
+          : mode === "promo"
+          ? ["Sent from a promotional DLT header (-P) with marketing offer keywords."]
+          : mode === "spam"
           ? ["Suspicious job offer with a shortened URL hiding the destination."]
-          : ["Legitimate OTP safety reminder pointing only to official hdfcbank.com."],
-      spokenText: getSpokenMessage(verdict, score, settings.language),
+          : ["Matches official service header (VM-HDFCBK) with no scam links."],
+      spokenText: getSpokenMessage(verdict, score, settings.language, undefined, callerTag),
     });
   };
 
@@ -237,6 +292,66 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
               </button>
             </div>
 
+            {/* Message Read Permission (Explicit Consent) */}
+            <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Permission to read copied messages
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Required before SpamShield AI reads message text from your clipboard or learns patterns locally.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.messageReadPermission}
+                onClick={() => toggle("messageReadPermission")}
+                className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                  settings.messageReadPermission ? "bg-slate-900 dark:bg-emerald-500" : "bg-slate-300 dark:bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`block w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                    settings.messageReadPermission ? "translate-x-5.5" : "translate-x-0.5"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Auto-check newly copied message when app opens */}
+            <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Brain className="w-5 h-5 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Auto-read copied message on open
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    When you copy a message and switch back to SpamShield AI, instantly speak whether it is spam, promotion, company/bank, or phishing.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.autoReadClipboardOnFocus}
+                onClick={() => toggle("autoReadClipboardOnFocus")}
+                className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                  settings.autoReadClipboardOnFocus ? "bg-slate-900 dark:bg-emerald-500" : "bg-slate-300 dark:bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`block w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                    settings.autoReadClipboardOnFocus ? "translate-x-5.5" : "translate-x-0.5"
+                  }`}
+                />
+              </button>
+            </div>
+
             {/* Auto-scan on paste */}
             <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -323,17 +438,24 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
                 Tap a button to feel the vibration, hear the voice warning, and see the alert popup.
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {(["safe", "spam", "phishing"] as const).map((tier) => {
-                const s = getVerdictStyles(tier);
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {(
+                [
+                  { id: "company", label: "Company / Bank", tier: "safe" },
+                  { id: "promo", label: "Promotion", tier: "spam" },
+                  { id: "spam", label: "Spam", tier: "spam" },
+                  { id: "phishing", label: "Phishing", tier: "phishing" },
+                ] as const
+              ).map((item) => {
+                const s = getVerdictStyles(item.tier);
                 return (
                   <button
-                    key={tier}
+                    key={item.id}
                     type="button"
-                    onClick={() => fireTestAlert(tier)}
-                    className={`min-h-[48px] px-3 text-xs sm:text-sm font-semibold rounded-xl border transition-opacity hover:opacity-85 cursor-pointer ${s.borderClass} ${s.subtleBg} ${s.textClass}`}
+                    onClick={() => fireTestAlert(item.id)}
+                    className={`min-h-[48px] px-2.5 text-xs font-semibold rounded-xl border transition-opacity hover:opacity-85 cursor-pointer ${s.borderClass} ${s.subtleBg} ${s.textClass}`}
                   >
-                    Test {s.shortLabel}
+                    {item.label}
                   </button>
                 );
               })}
@@ -350,7 +472,7 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
               </p>
             </div>
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
-              {MESSAGE_PRESETS.slice(0, 4).map((preset) => (
+              {MESSAGE_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
@@ -369,6 +491,62 @@ export function LiveGuard({ settings, onUpdateSettings, onTriggerAlert }: LiveGu
                     Simulate
                   </span>
                 </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <Brain className="w-4 h-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  On-device message learning
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Learns sender patterns and keywords strictly inside your browser as you scan or label messages.
+                </p>
+              </div>
+              {learnerStats.totalMessages > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResetLearned}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 text-xs font-medium text-slate-600 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset
+                </button>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3">
+                <div className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                  {learnerStats.totalMessages}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Learned</div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3">
+                <div className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                  {learnerStats.totalSenders}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Senders</div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3">
+                <div className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                  {learnerStats.userCorrections}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Taught by you</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-xs pt-1">
+              {ALL_CALLER_TAGS.map((tag) => (
+                <div key={tag} className="flex items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+                  <span className="truncate">{tag}</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {learnerStats.categoryCounts[tag] || 0}
+                  </span>
+                </div>
               ))}
             </div>
           </div>

@@ -26,14 +26,17 @@ object AlertNotifier {
             NotificationChannel(CHANNEL_PHISHING, "Phishing Alerts", NotificationManager.IMPORTANCE_HIGH)
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SPAM, "Spam Warnings", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL_SPAM, "Spam & Promotion Warnings", NotificationManager.IMPORTANCE_DEFAULT)
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SAFE, "Safe Checks", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_SAFE, "Company & Safe Alerts", NotificationManager.IMPORTANCE_LOW)
         )
     }
 
     fun triggerAlert(context: Context, report: ScanReport, alertOnSafe: Boolean = false) {
+        // Always remember scanned sender locally for on-device learning
+        LearnedStore.record(context, report.sender, report.callerTag)
+
         if (report.verdict == Verdict.SAFE && !alertOnSafe) return
 
         ensureChannels(context)
@@ -74,7 +77,7 @@ object AlertNotifier {
         } else {
             "No major scam patterns detected."
         }
-        val title = "${report.verdict.label} (${report.riskScore}/100) · ${report.channel} from ${report.sender}"
+        val title = "[${report.callerTag.label}] (${report.riskScore}/100) · ${report.channel} from ${report.sender}"
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -89,7 +92,11 @@ object AlertNotifier {
             .build()
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notification)
+        try {
+            nm.notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notification)
+        } catch (_: SecurityException) {
+            // Notification permission not yet granted on Android 13+
+        }
     }
 
     private fun speak(context: Context, message: String) {

@@ -7,11 +7,13 @@ import { LiveGuard } from "./components/LiveGuard";
 import { MessageScanner } from "./components/MessageScanner";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SafetyGuide } from "./components/SafetyGuide";
-import { DEFAULT_ALERT_SETTINGS, triggerAlertEffects } from "./lib/alerts";
+import { DEFAULT_ALERT_SETTINGS, instantHeuristicScan, triggerAlertEffects } from "./lib/alerts";
+import { inferCallerTagFromResult, recordLearnedMessage } from "./lib/learner";
 import type {
   ActiveTab,
   AlertSettings,
   BlockedSender,
+  CallerTag,
   HistoryItem,
   IncomingAlert,
   LinkAiInsight,
@@ -103,6 +105,47 @@ export default function App() {
     }
   }, [alertSettings]);
 
+  const lastAutoCheckedTextRef = useRef<string>("");
+
+  // Permission-gated clipboard auto-check when the user copies a message and opens/returns to the app
+  useEffect(() => {
+    if (!alertSettings.messageReadPermission || !alertSettings.autoReadClipboardOnFocus) {
+      return;
+    }
+
+    const checkClipboard = async () => {
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text.length < 8 || text.length > 4000) return;
+        if (text === lastAutoCheckedTextRef.current) return;
+        lastAutoCheckedTextRef.current = text;
+
+        const alert = instantHeuristicScan(text, "SMS", "", alertSettings.language);
+        handleTriggerAlert(alert);
+      } catch {
+        // Browser may block clipboard read when focus isn't active or permission is denied
+      }
+    };
+
+    const onFocus = () => {
+      void checkClipboard();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkClipboard();
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [alertSettings.messageReadPermission, alertSettings.autoReadClipboardOnFocus, alertSettings.language]);
+
   const handleAddBlockedSender = (sender: string, note: string) => {
     const clean = sender.trim();
     if (!clean) return;
@@ -181,6 +224,8 @@ export default function App() {
 
   const handleSaveMessageResult = (result: MessageScanResult) => {
     setActiveMessageResult(result);
+    const inferredTag = inferCallerTagFromResult(result);
+    recordLearnedMessage(result.sender, result.message, inferredTag, false);
     const entry: HistoryItem = {
       id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type: "message",
@@ -193,6 +238,10 @@ export default function App() {
       messageResult: result,
     };
     setHistory((prev) => [entry, ...prev].slice(0, 50));
+  };
+
+  const handleTeachCategory = (sender: string, message: string, tag: CallerTag) => {
+    recordLearnedMessage(sender, message, tag, true);
   };
 
   const handleSaveLinkHistory = (input: string, urls: UrlAnalysis[], aiInsight?: LinkAiInsight) => {
@@ -272,7 +321,9 @@ export default function App() {
             initialResult={activeMessageResult}
             prefillMessage={prefillMessage}
             alertSettings={alertSettings}
+            onUpdateAlertSettings={setAlertSettings}
             onTriggerAlert={handleTriggerAlert}
+            onTeachCategory={handleTeachCategory}
             history={history}
             blockedSenders={blockedSenders}
             onToggleBlockSender={handleToggleBlockSender}

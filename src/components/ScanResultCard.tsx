@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { AlertCircle, Ban, Check, Copy, ExternalLink, Globe, Link2, Phone, ShieldCheck } from "lucide-react";
+import { AlertCircle, Ban, Brain, Check, Copy, ExternalLink, Globe, Link2, Phone, ShieldCheck } from "lucide-react";
 import { getVerdictStyles } from "../lib/analyzer";
-import type { MessageScanResult } from "../types";
+import { ALL_CALLER_TAGS, inferCallerTagFromResult } from "../lib/learner";
+import type { CallerTag, MessageScanResult } from "../types";
 import { RiskScoreRing, VerdictIcon } from "./VerdictVisuals";
 
 interface ScanResultCardProps {
@@ -9,6 +10,7 @@ interface ScanResultCardProps {
   onInspectLink?: (url: string) => void;
   isSenderBlocked?: boolean;
   onToggleBlockSender?: (sender: string, note: string) => void;
+  onTeachCategory?: (sender: string, message: string, tag: CallerTag) => void;
 }
 
 export function ScanResultCard({
@@ -16,9 +18,13 @@ export function ScanResultCard({
   onInspectLink,
   isSenderBlocked = false,
   onToggleBlockSender,
+  onTeachCategory,
 }: ScanResultCardProps) {
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [copied, setCopied] = useState(false);
+  const [taughtTag, setTaughtTag] = useState<CallerTag | null>(null);
+
+  const suggestedTag = inferCallerTagFromResult(result);
 
   const styles = getVerdictStyles(result.verdict);
 
@@ -324,6 +330,44 @@ export function ScanResultCard({
               </button>
             </div>
           </div>
+
+          {onTeachCategory ? (
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                  <Brain className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  Teach SpamShield what kind of message this was
+                </span>
+                {taughtTag ? (
+                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                    Learned as {taughtTag}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_CALLER_TAGS.map((tag) => {
+                  const active = (taughtTag ?? suggestedTag) === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        onTeachCategory(result.sender, result.message, tag);
+                        setTaughtTag(tag);
+                      }}
+                      className={`min-h-[34px] px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? "bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-950 dark:border-slate-100"
+                          : "text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
     </div>

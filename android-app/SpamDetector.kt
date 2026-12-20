@@ -9,8 +9,17 @@ enum class Verdict(val label: String, val colorHex: String) {
     PHISHING("PHISHING / DANGEROUS", "#DC2626")
 }
 
+enum class CallerTag(val label: String) {
+    COMPANY_BANK("Company / Bank"),
+    PROMOTION("Promotion"),
+    SPAM("Spam"),
+    PHISHING("Scam / Phishing"),
+    SAFE("Safe")
+}
+
 data class ScanReport(
     val verdict: Verdict,
+    val callerTag: CallerTag,
     val riskScore: Int,
     val sender: String,
     val channel: String,
@@ -75,13 +84,31 @@ object SpamDetector {
             Pair(36, "Part-time job / task lure"),
         Regex("""\b(stock\s*tips?|share\s*market|paisa\s*double|crypto|usdt|trading\s*group)\b""", RegexOption.IGNORE_CASE) to
             Pair(40, "Investment / trading group spam"),
-        Regex("""\b(pre.?approved|personal\s*loan|instant\s*loan|free\s*recharge|reply\s*yes)\b""", RegexOption.IGNORE_CASE) to
-            Pair(32, "Unsolicited loan or recharge promo"),
         Regex("""\b(congratulations|lottery|kbc|prize|winner|jackpot|crore)\b""", RegexOption.IGNORE_CASE) to
             Pair(42, "Lottery or prize winning claim")
     )
 
-    fun analyze(sender: String, body: String, channel: String): ScanReport {
+    private val dltHeaderRegex = Regex("""^[A-Z]{2}-([A-Z0-9]{4,9})(?:-([PTSG]))?$""", RegexOption.IGNORE_CASE)
+    private val knownCompanyRegex = Regex(
+        """(HDFC|SBI|ICICI|AXIS|KOTAK|PNB|BOB|INDUS|PAYTM|PHNPE|GPAY|SWIGGY|ZOMATO|AMAZON|AMZN|FLPKRT|AIRTEL|JIO|VODA|BSNL|UBER|OLA|IRCTC|INDPST|UIDAI|EPFO|MYNTRA|MEESHO|BLUDRT|DLHVRY)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val promoKeywordRegex = Regex(
+        """\b(flat\s*\d+\s*%|up\s*to\s*\d+\s*%\s*off|discount|coupon|promo\s*code|mega\s*sale|festive\s*offer|limited\s*(time|period|festive)\s*offer|t&c\s*apply|reply\s*stop|unsubscribe|opt\s*out|pre.?approved|personal\s*loan|instant\s*loan|free\s*recharge|special\s*offer|reply\s*yes)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val companyAlertRegex = Regex(
+        """\b(otp\s+for|debited|credited|avl\s*bal|available\s*balance|order\s+(confirmed|shipped|delivered)|out\s+for\s+delivery|bill\s+generated|statement\s+ready)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun analyze(
+        sender: String,
+        body: String,
+        channel: String,
+        learnedTag: CallerTag? = null,
+        learnedCount: Int = 0
+    ): ScanReport {
         val cleanSender = sender.trim()
         val text = body.trim()
         var score = 0
@@ -141,7 +168,7 @@ object SpamDetector {
             }
         }
 
-        // 3. Sender checks
+        // 3. Sender & DLT header checks (Truecaller-style)
         if (cleanSender.startsWith("+") && !cleanSender.startsWith("+91")) {
             score += 22
             reasons += "Foreign sender number ($cleanSender)"
@@ -154,11 +181,42 @@ object SpamDetector {
             reasons += "Personal mobile claiming to be an official institution"
         }
 
+        val dltMatch = dltHeaderRegex.matchEntire(cleanSender)
+        val dltSuffix = dltMatch?.groupValues?.getOrNull(2)?.uppercase(Locale.ROOT) ?: ""
+        val isKnownCompany = dltMatch != null && knownCompanyRegex.containsMatchIn(dltMatch.groupValues[1])
+        val isPromoHeader = dltSuffix == "P"
+        val hasPromoWords = promoKeywordRegex.containsMatchIn(text)
+        val isCompanyText = companyAlertRegex.containsMatchIn(text)
+
+        if ((isPromoHeader || hasPromoWords) && score < 60) {
+            score = score.coerceAtLeast(32)
+            reasons += if (isPromoHeader) "Promotional DLT header ($cleanSender)" else "Promotional / marketing offer message"
+        }
+
         // 4. Legitimate OTP reminder adjustment
         val safeOtpReminder = Regex("""\b(do\s+not\s+share|never\s+share|kisi\s+ko\s+mat\s+bata)\b.{0,28}\botp\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(text)
         if (safeOtpReminder && score < 35) {
             score = (score - 25).coerceAtLeast(0)
+        }
+
+        // 5. Factor in learned sender memory (never downgrade a phishing detection)
+        if (learnedTag != null && score < 60) {
+            when (learnedTag) {
+                CallerTag.PHISHING -> {
+                    score = score.coerceAtLeast(75)
+                    reasons.add(0, "Learned scam sender (seen ${learnedCount}x before)")
+                }
+                CallerTag.SPAM -> {
+                    score = score.coerceAtLeast(42)
+                    reasons.add(0, "Learned spam sender (seen ${learnedCount}x before)")
+                }
+                CallerTag.PROMOTION -> {
+                    score = score.coerceAtLeast(32)
+                    reasons.add(0, "Learned promo sender (seen ${learnedCount}x before)")
+                }
+                else -> {}
+            }
         }
 
         val finalScore = score.coerceIn(0, 100)
@@ -168,14 +226,29 @@ object SpamDetector {
             else -> Verdict.SAFE
         }
 
-        val spoken = when (verdict) {
-            Verdict.PHISHING -> "Khatra! $channel par phishing message aaya hai. Link mat kholo aur OTP share mat karo."
-            Verdict.SPAM -> "Savdhaan! $channel par spam message aaya hai. Anjaan link par click mat karo."
-            Verdict.SAFE -> "$channel message safe lag raha hai."
+        val callerTag = when {
+            verdict == Verdict.PHISHING -> CallerTag.PHISHING
+            isPromoHeader || (hasPromoWords && verdict == Verdict.SPAM) || learnedTag == CallerTag.PROMOTION -> CallerTag.PROMOTION
+            verdict == Verdict.SPAM -> CallerTag.SPAM
+            isKnownCompany || dltSuffix in setOf("S", "T", "G") || (isCompanyText && !personalMobile) || learnedTag == CallerTag.COMPANY_BANK -> CallerTag.COMPANY_BANK
+            else -> CallerTag.SAFE
+        }
+
+        if (callerTag == CallerTag.COMPANY_BANK && reasons.isEmpty()) {
+            reasons += "Official company/bank service header ($cleanSender)"
+        }
+
+        val spoken = when (callerTag) {
+            CallerTag.PHISHING -> "Khatra! $channel par phishing scam message aaya hai. Link mat kholo aur OTP share mat karo."
+            CallerTag.PROMOTION -> "Dhyan dein! $channel par company ka promotional offer message aaya hai."
+            CallerTag.SPAM -> "Savdhaan! $channel par spam message aaya hai. Anjaan link par click mat karo."
+            CallerTag.COMPANY_BANK -> "$channel par company ya bank ka normal alert aaya hai. OTP kisi ko mat batana."
+            CallerTag.SAFE -> "$channel message safe lag raha hai."
         }
 
         return ScanReport(
             verdict = verdict,
+            callerTag = callerTag,
             riskScore = finalScore,
             sender = cleanSender.ifBlank { "Unknown" },
             channel = channel,

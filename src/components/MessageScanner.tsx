@@ -6,6 +6,7 @@ import { analyzeMessageUrls, getVerdictStyles } from "../lib/analyzer";
 import type {
   AlertSettings,
   BlockedSender,
+  CallerTag,
   HistoryItem,
   IncomingAlert,
   MessageChannel,
@@ -15,6 +16,7 @@ import type {
 } from "../types";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { ScanResultCard } from "./ScanResultCard";
+import { ShareLinkButton } from "./ShareLinkButton";
 import { VerdictIcon } from "./VerdictVisuals";
 
 interface MessageScannerProps {
@@ -24,7 +26,9 @@ interface MessageScannerProps {
   initialResult?: MessageScanResult | null;
   prefillMessage?: { channel: MessageChannel; sender: string; message: string } | null;
   alertSettings: AlertSettings;
+  onUpdateAlertSettings: (next: AlertSettings) => void;
   onTriggerAlert: (alert: IncomingAlert) => void;
+  onTeachCategory: (sender: string, message: string, tag: CallerTag) => void;
   history: HistoryItem[];
   blockedSenders: BlockedSender[];
   onToggleBlockSender: (sender: string, note: string) => void;
@@ -45,7 +49,9 @@ export function MessageScanner({
   initialResult,
   prefillMessage,
   alertSettings,
+  onUpdateAlertSettings,
   onTriggerAlert,
+  onTeachCategory,
   history,
   blockedSenders,
   onToggleBlockSender,
@@ -59,6 +65,7 @@ export function MessageScanner({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MessageScanResult | null>(initialResult ?? null);
   const [inboxFilter, setInboxFilter] = useState<"all" | Verdict>("all");
+  const [askReadConsent, setAskReadConsent] = useState(false);
 
   const liveUrlPreview = useMemo(() => analyzeMessageUrls(message), [message]);
 
@@ -230,7 +237,7 @@ export function MessageScanner({
     }
   };
 
-  const handlePaste = async () => {
+  const readClipboardAndScan = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
@@ -244,6 +251,23 @@ export function MessageScanner({
     } catch {
       setError("Clipboard access was blocked by the browser. Please paste directly into the box.");
     }
+  };
+
+  const handlePaste = async () => {
+    if (!alertSettings.messageReadPermission) {
+      setAskReadConsent(true);
+      return;
+    }
+    await readClipboardAndScan();
+  };
+
+  const handleGrantConsentAndPaste = async () => {
+    onUpdateAlertSettings({
+      ...alertSettings,
+      messageReadPermission: true,
+    });
+    setAskReadConsent(false);
+    await readClipboardAndScan();
   };
 
   const handlePreset = (preset: SamplePreset) => {
@@ -291,6 +315,7 @@ export function MessageScanner({
             Alerts: {alertSettings.vibrate || alertSettings.voice ? "Ready" : "Muted"} ·{" "}
             {alertSettings.language === "hi" ? "Hinglish" : "English"}
           </button>
+          <ShareLinkButton compact />
           <PWAInstallButton compact />
         </div>
       </section>
@@ -447,6 +472,34 @@ export function MessageScanner({
             </div>
           </div>
 
+          {askReadConsent ? (
+            <div
+              role="dialog"
+              aria-label="Message read permission request"
+              className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5"
+            >
+              <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+                <strong>Permission needed:</strong> Allow SpamShield AI to read your copied message so it can check for spam, promotion, or scam patterns and learn on your device?
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleGrantConsentAndPaste()}
+                  className="min-h-[36px] px-3.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white rounded-lg transition-colors cursor-pointer"
+                >
+                  Allow & scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAskReadConsent(false)}
+                  className="min-h-[36px] px-3 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {error ? (
             <div
               role="alert"
@@ -540,6 +593,7 @@ export function MessageScanner({
                   normalizedBlocked.has(result.sender.trim().toLowerCase())
                 }
                 onToggleBlockSender={onToggleBlockSender}
+                onTeachCategory={onTeachCategory}
               />
             </div>
           ) : (
