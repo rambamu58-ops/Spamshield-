@@ -13,35 +13,84 @@ import java.util.Locale
 
 object AlertNotifier {
 
-    private const val CHANNEL_PHISHING = "spamshield_phishing"
-    private const val CHANNEL_SPAM = "spamshield_spam"
-    private const val CHANNEL_SAFE = "spamshield_safe"
+    // v2 channel IDs so Android applies IMPORTANCE_HIGH heads-up popups immediately on update
+    private const val CHANNEL_PHISHING = "spamshield_phishing_v2"
+    private const val CHANNEL_SPAM = "spamshield_spam_v2"
+    private const val CHANNEL_SAFE = "spamshield_safe_v2"
+
+    private const val DEDUP_WINDOW_MS = 6000L
+    private var lastSignature: String = ""
+    private var lastAlertTimeMs: Long = 0L
 
     private var tts: TextToSpeech? = null
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_PHISHING, "Phishing Alerts", NotificationManager.IMPORTANCE_HIGH)
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SPAM, "Spam & Promotion Warnings", NotificationManager.IMPORTANCE_DEFAULT)
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SAFE, "Company & Safe Alerts", NotificationManager.IMPORTANCE_LOW)
-        )
+
+        val phishing = NotificationChannel(
+            CHANNEL_PHISHING,
+            "Phishing & Scam Alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            enableVibration(true)
+            description = "Instant heads-up alerts for dangerous phishing or scam messages."
+        }
+
+        val spam = NotificationChannel(
+            CHANNEL_SPAM,
+            "Spam & Promotion Warnings",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            enableVibration(true)
+            description = "Instant heads-up alerts for spam and promotional SMS or WhatsApp messages."
+        }
+
+        val safe = NotificationChannel(
+            CHANNEL_SAFE,
+            "Company & Safe SMS Checks",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Shows safe/company status popup for incoming SMS messages."
+        }
+
+        nm.createNotificationChannel(phishing)
+        nm.createNotificationChannel(spam)
+        nm.createNotificationChannel(safe)
     }
 
-    fun triggerAlert(context: Context, report: ScanReport, alertOnSafe: Boolean = false) {
+    @Synchronized
+    private fun isDuplicate(report: ScanReport, body: String): Boolean {
+        val now = System.currentTimeMillis()
+        val normalizedBody = body.trim().lowercase(Locale.ROOT).take(80)
+        val sig = "${report.channel}|${normalizedBody}"
+        if (sig == lastSignature && (now - lastAlertTimeMs) < DEDUP_WINDOW_MS) {
+            return true
+        }
+        lastSignature = sig
+        lastAlertTimeMs = now
+        return false
+    }
+
+    fun triggerAlert(
+        context: Context,
+        report: ScanReport,
+        alertOnSafe: Boolean = false,
+        rawBody: String = ""
+    ) {
+        if (rawBody.isNotBlank() && isDuplicate(report, rawBody)) {
+            return
+        }
+
         // Always remember scanned sender locally for on-device learning
         LearnedStore.record(context, report.sender, report.callerTag)
 
         if (report.verdict == Verdict.SAFE && !alertOnSafe) return
 
         ensureChannels(context)
-        vibrate(context, report.verdict)
+        // Show heads-up notification & vibrate first so they always fire instantly
         showNotification(context, report)
+        vibrate(context, report.verdict)
         speak(context, report.spokenAlert)
     }
 
@@ -77,17 +126,21 @@ object AlertNotifier {
         } else {
             "No major scam patterns detected."
         }
-        val title = "[${report.callerTag.label}] (${report.riskScore}/100) · ${report.channel} from ${report.sender}"
+        val statusIcon = when (report.verdict) {
+            Verdict.PHISHING -> "🚨"
+            Verdict.SPAM -> "⚠️"
+            Verdict.SAFE -> "✅"
+        }
+        val title = "$statusIcon ${report.callerTag.label} (${report.riskScore}/100) · ${report.channel}"
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
+            .setSubText(report.sender)
             .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
-            .setPriority(
-                if (report.verdict == Verdict.PHISHING) NotificationCompat.PRIORITY_HIGH
-                else NotificationCompat.PRIORITY_DEFAULT
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText("From: ${report.sender}\n$summary"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .build()
 

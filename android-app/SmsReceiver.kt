@@ -6,8 +6,9 @@ import android.content.Intent
 import android.provider.Telephony
 
 /**
- * Fires instantly whenever a real SMS arrives on the phone (Truecaller-style),
+ * Fires instantly whenever a classic carrier SMS arrives on the phone,
  * checks learned sender memory + rules locally, vibrates, speaks aloud, and pops up an alert.
+ * Deduplicated with WhatsAppNotificationService so RCS + classic SMS never double-alert.
  */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -16,8 +17,10 @@ class SmsReceiver : BroadcastReceiver() {
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (messages.isEmpty()) return
 
-        val sender = messages.first().displayOriginatingAddress ?: "Unknown"
-        val fullBody = messages.joinToString("") { it.displayMessageBody ?: "" }
+        val sender = messages.first().displayOriginatingAddress?.trim().orEmpty().ifBlank { "Unknown" }
+        val fullBody = messages.joinToString("") { it.displayMessageBody ?: "" }.trim()
+        if (fullBody.isBlank()) return
+
         val learned = LearnedStore.predictSender(context, sender)
 
         val report = SpamDetector.analyze(
@@ -27,6 +30,11 @@ class SmsReceiver : BroadcastReceiver() {
             learnedTag = learned?.tag,
             learnedCount = learned?.count ?: 0
         )
-        AlertNotifier.triggerAlert(context, report, alertOnSafe = true)
+        AlertNotifier.triggerAlert(
+            context = context,
+            report = report,
+            alertOnSafe = true,
+            rawBody = fullBody
+        )
     }
 }
