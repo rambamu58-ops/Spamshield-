@@ -1,0 +1,6 @@
+{
+  "name": "SpamShield AI",
+  "description": "Phishing and spam detector for Indian SMS, WhatsApp, and email messages with a link risk checker, red flags list, and clear action advice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

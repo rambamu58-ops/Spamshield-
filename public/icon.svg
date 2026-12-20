@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SpamShield AI">
+  <rect width="512" height="512" rx="112" fill="#0F172A"/>
+  <path d="M256 84L118 140v112c0 92.6 58.9 178.9 138 206 79.1-27.1 138-113.4 138-206V140L256 84z" fill="#1E293B" stroke="#38BDF8" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M256 118l-106 43v91c0 73.1 45.2 141.3 106 164 60.8-22.7 106-90.9 106-164v-91l-106-43z" fill="#16A34A" fill-opacity="0.18"/>
+  <path d="M204 256l36 36 74-78" fill="none" stroke="#4ADE80" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
