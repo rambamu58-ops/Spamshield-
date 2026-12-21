@@ -24,18 +24,36 @@ data class ScanReport(
     val sender: String,
     val channel: String,
     val reasons: List<String>,
-    val spokenAlert: String
+    val spokenAlert: String,
+    val extractedUrls: List<String> = emptyList()
 )
 
 object SpamDetector {
 
     private val urlRegex = Regex(
-        """(?i)\b(https?://[^\s<>"')\]}]+|www\.[^\s<>"')\]}]+|(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:/[^\s<>"')\]}]*)?|(?:[a-z0-9-]+\.)+(?:com|in|co\.in|org|net|gov\.in|xyz|top|vip|icu|click|tk|ml|ga|cf|gq|site|online|info|link|shop|live|buzz|ly|me|io)(?:/[^\s<>"')\]}]*)?)"""
+        """(?i)\b(https?://[^\s<>"')\]}]+|www\.[^\s<>"')\]}]+|(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:/[^\s<>"')\]}]*)?|(?:[a-z0-9-]+\.)+(?:com|in|co\.in|org|net|gov\.in|nic\.in|edu|be|xyz|top|vip|icu|click|tk|ml|ga|cf|gq|site|online|info|link|shop|live|buzz|ly|me|io|to)(?:/[^\s<>"')\]}]*)?)"""
+    )
+
+    // Verified official & major everyday domains that must NOT be falsely flagged on their own
+    private val trustedDomains = setOf(
+        "youtube.com", "youtu.be", "youtube-nocookie.com",
+        "google.com", "google.co.in", "goo.gl", "maps.app.goo.gl", "play.google.com",
+        "instagram.com", "facebook.com", "fb.com", "fb.watch", "whatsapp.com", "wa.me",
+        "twitter.com", "x.com", "linkedin.com", "lnkd.in", "wikipedia.org", "github.com",
+        "microsoft.com", "apple.com", "netflix.com", "spotify.com", "hotstar.com", "jiocinema.com",
+        "amazon.in", "amazon.com", "amzn.to", "flipkart.com", "myntra.com", "meesho.com",
+        "swiggy.com", "zomato.com", "bigbasket.com", "blinkit.com", "zepto.com",
+        "sbi.co.in", "onlinesbi.sbi", "onlinesbi.com", "hdfcbank.com", "hdfcbank.net",
+        "icicibank.com", "axisbank.com", "axisbank.co.in", "kotak.com",
+        "paytm.com", "phonepe.com", "airtel.in", "jio.com", "irctc.co.in",
+        "indiapost.gov.in", "uidai.gov.in", "incometax.gov.in", "parivahan.gov.in",
+        "sancharsaathi.gov.in", "cybercrime.gov.in", "gov.in", "nic.in",
+        "bescom.karnataka.gov.in", "bescom.co.in", "mahadiscom.in"
     )
 
     private val shorteners = setOf(
         "bit.ly", "tinyurl.com", "cutt.ly", "t.co", "rb.gy", "is.gd",
-        "shorturl.at", "tiny.cc", "ow.ly", "rebrand.ly", "s.id", "v.gd", "goo.gl"
+        "shorturl.at", "tiny.cc", "ow.ly", "rebrand.ly", "s.id", "v.gd"
     )
 
     private val suspiciousTlds = setOf(
@@ -75,16 +93,21 @@ object SpamDetector {
             Pair(46, "Fake SIM/TRAI deactivation threat"),
         Regex("""\b(reward\s*points?|income\s*tax|itr|tax\s*refund)\b.{0,35}\b(expire|redeem|claim|click|link)\b""", RegexOption.IGNORE_CASE) to
             Pair(44, "Fake reward point / tax refund lure"),
-        Regex("""\b(drive\.google\.com|mediafire\.com|mega\.nz|dropbox\.com|wetransfer\.com|anonfiles|gofile\.io|t\.me)\b""", RegexOption.IGNORE_CASE) to
-            Pair(38, "Suspicious external file-download link (Drive/cloud host)"),
-        Regex("""\.(zip|rar|7z|docm|xlsm|html?)\b""", RegexOption.IGNORE_CASE) to
+        // High-risk third-party file hosts often abused for malware
+        Regex("""\b(mediafire\.com|mega\.nz|anonfiles|gofile\.io)\b""", RegexOption.IGNORE_CASE) to
+            Pair(40, "High-risk external file-download host"),
+        // Risky archive or macro attachments
+        Regex("""\.(zip|rar|7z|docm|xlsm)\b""", RegexOption.IGNORE_CASE) to
             Pair(42, "Risky archive or macro-enabled file extension"),
-        Regex("""\b(file|document|photo|card|video|pdf|invoice|bill|list|statement)\b.{0,35}\b(bheja|bhej\s*raha|bhej\s*rahi|download|install|open\s*karo|kholo|dekh\s*lo)\b""", RegexOption.IGNORE_CASE) to
-            Pair(34, "Pushes you to download or open an unsolicited file")
+        // Drive/Dropbox only flagged strongly when paired with urgent/download/invoice lure language
+        Regex("""\b(drive\.google\.com|dropbox\.com|wetransfer\.com)\b""", RegexOption.IGNORE_CASE) to
+            Pair(22, "Cloud file link — verify sender before downloading"),
+        Regex("""\b(important\s*file|urgent\s*(file|bill|pdf|invoice|challan|notice)|file\s*bhej\w*)\b.{0,45}\b(download|install|turant|open\s*karo|kholo)\b|\b(bill|invoice|challan|file)\b.{0,35}\b(download\s*karo|install\s*karo)\b""", RegexOption.IGNORE_CASE) to
+            Pair(40, "Pushes you to download an unsolicited file")
     )
 
     private val spamPatterns = listOf(
-        Regex("""\b(earn|kamaye|ghar\s*baithe|work\s*from\s*home|part.?time|youtube\s*like|telegram|daily\s*task)\b""", RegexOption.IGNORE_CASE) to
+        Regex("""\b(earn|kamaye|ghar\s*baithe|work\s*from\s*home|part.?time|youtube\s*like|telegram\s*(task|group|job|earn|channel|crypto)|daily\s*task)\b""", RegexOption.IGNORE_CASE) to
             Pair(36, "Part-time job / task lure"),
         Regex("""\b(stock\s*tips?|share\s*market|paisa\s*double|crypto|usdt|trading\s*group)\b""", RegexOption.IGNORE_CASE) to
             Pair(40, "Investment / trading group spam"),
@@ -94,7 +117,7 @@ object SpamDetector {
 
     private val dltHeaderRegex = Regex("""^[A-Z]{2}-([A-Z0-9]{4,9})(?:-([PTSG]))?$""", RegexOption.IGNORE_CASE)
     private val knownCompanyRegex = Regex(
-        """(HDFC|SBI|ICICI|AXIS|KOTAK|PNB|BOB|INDUS|PAYTM|PHNPE|GPAY|SWIGGY|ZOMATO|AMAZON|AMZN|FLPKRT|AIRTEL|JIO|VODA|BSNL|UBER|OLA|IRCTC|INDPST|UIDAI|EPFO|MYNTRA|MEESHO|BLUDRT|DLHVRY)""",
+        """(HDFC|SBI|ICICI|AXIS|KOTAK|PNB|BOB|INDUS|PAYTM|PHNPE|GPAY|SWIGGY|ZOMATO|AMAZON|AMZN|FLPKRT|AIRTEL|JIO|VODA|BSNL|UBER|OLA|IRCTC|INDPST|UIDAI|EPFO|MYNTRA|MEESHO|BLUDRT|DLHVRY|YOUTUB|GOOGLE|INSTAG)""",
         RegexOption.IGNORE_CASE
     )
     private val promoKeywordRegex = Regex(
@@ -106,33 +129,61 @@ object SpamDetector {
         RegexOption.IGNORE_CASE
     )
 
+    fun isTrustedHost(host: String): Boolean {
+        val h = host.lowercase(Locale.ROOT).trimEnd('.')
+        if (h.isBlank()) return false
+        return trustedDomains.any { h == it || h.endsWith(".$it") }
+    }
+
+    fun extractUrls(text: String): List<String> =
+        urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ';', '!', ')', ']') }.distinct().toList()
+
     fun analyze(
         sender: String,
         body: String,
         channel: String,
         learnedTag: CallerTag? = null,
-        learnedCount: Int = 0
+        learnedCount: Int = 0,
+        resolvedUrls: List<String> = emptyList()
     ): ScanReport {
         val cleanSender = sender.trim()
         val text = body.trim()
         var score = 0
         val reasons = mutableListOf<String>()
 
-        // 1. Inspect extracted URLs
-        val urls = urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ';', '!', ')', ']') }.distinct().toList()
-        for (raw in urls) {
+        // 1. Inspect extracted + redirect-resolved URLs
+        val originalUrls = extractUrls(text)
+        val allUrls = (originalUrls + resolvedUrls).distinct()
+        var trustedHostSeen: String? = null
+        var hasUntrustedUrl = false
+
+        for (raw in allUrls) {
             val normalized = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "http://$raw"
             val host = try {
                 (URI(normalized).host ?: "").lowercase(Locale.ROOT).trimEnd('.')
             } catch (_: Exception) {
                 ""
             }
+            if (host.isBlank()) continue
+
+            if (isTrustedHost(host)) {
+                trustedHostSeen = host.removePrefix("www.")
+                // Even on trusted hosts, direct .apk downloads are dangerous
+                if (raw.lowercase(Locale.ROOT).contains(".apk")) {
+                    score += 45
+                    reasons += "Direct Android .apk download link"
+                }
+                continue
+            }
+
+            hasUntrustedUrl = true
+
             if (host.matches(Regex("""^(\d{1,3}\.){3}\d{1,3}$"""))) {
                 score += 45
                 reasons += "Raw IP address link ($host)"
             }
             if (shorteners.any { host == it || host.endsWith(".$it") }) {
-                score += 32
+                score += 28
                 reasons += "Shortened URL hides destination ($host)"
             }
             val tld = host.substringAfterLast('.', "")
@@ -152,7 +203,7 @@ object SpamDetector {
                     break
                 }
             }
-            if (raw.lowercase(Locale.ROOT).endsWith(".apk")) {
+            if (raw.lowercase(Locale.ROOT).contains(".apk")) {
                 score += 40
                 reasons += "Direct Android .apk download link"
             }
@@ -165,6 +216,7 @@ object SpamDetector {
                 reasons += info.second
             }
         }
+
         // Check for actual OTP/PIN/CVV requests while ignoring safety warnings like "Do NOT share this OTP"
         val negatedSafetyWarning = Regex(
             """\b(do\s+not|don'?t|never|avoid|please\s+do\s+not|please\s+don'?t)\s+(ever\s+)?(share|send|disclose|give|tell)\b.{0,30}\b(otp|upi\s*pin|mpin|cvv|password)\b|\b(otp|upi\s*pin|mpin|cvv)\b.{0,25}\b(kisi\s+ko\s+)?(mat\s+bata\w*|mat\s+bhej\w*|share\s+na\s+kar\w*)""",
@@ -179,6 +231,7 @@ object SpamDetector {
             score += 60
             reasons += "Asks for OTP, PIN, or CVV"
         }
+
         for ((pattern, info) in spamPatterns) {
             if (pattern.containsMatchIn(text)) {
                 score += info.first
@@ -194,7 +247,7 @@ object SpamDetector {
         val mentionsBank = Regex("""\b(sbi|hdfc|icici|axis|paytm|phonepe|bescom|msedcl|trai|uidai|india\s*post)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(text)
         val personalMobile = Regex("""^(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}$""").matches(cleanSender)
-        if (mentionsBank && personalMobile) {
+        if (mentionsBank && personalMobile && (hasUntrustedUrl || score >= 20)) {
             score += 34
             reasons += "Personal mobile claiming to be an official institution"
         }
@@ -218,8 +271,8 @@ object SpamDetector {
             score = (score - 25).coerceAtLeast(0)
         }
 
-        // 5. Factor in learned sender memory (never downgrade a phishing detection)
-        if (learnedTag != null && score < 60) {
+        // 5. Factor in learned sender memory (never downgrade a phishing detection or official domain)
+        if (learnedTag != null && score < 60 && !(trustedHostSeen != null && !hasUntrustedUrl)) {
             when (learnedTag) {
                 CallerTag.PHISHING -> {
                     score = score.coerceAtLeast(75)
@@ -248,19 +301,23 @@ object SpamDetector {
             verdict == Verdict.PHISHING -> CallerTag.PHISHING
             isPromoHeader || (hasPromoWords && verdict == Verdict.SPAM) || learnedTag == CallerTag.PROMOTION -> CallerTag.PROMOTION
             verdict == Verdict.SPAM -> CallerTag.SPAM
-            isKnownCompany || dltSuffix in setOf("S", "T", "G") || (isCompanyText && !personalMobile) || learnedTag == CallerTag.COMPANY_BANK -> CallerTag.COMPANY_BANK
+            isKnownCompany || dltSuffix in setOf("S", "T", "G") || (isCompanyText && !personalMobile) || trustedHostSeen != null || learnedTag == CallerTag.COMPANY_BANK -> CallerTag.COMPANY_BANK
             else -> CallerTag.SAFE
         }
 
-        if (callerTag == CallerTag.COMPANY_BANK && reasons.isEmpty()) {
-            reasons += "Official company/bank service header ($cleanSender)"
+        if (reasons.isEmpty()) {
+            if (trustedHostSeen != null && !hasUntrustedUrl) {
+                reasons += "Verified official site ($trustedHostSeen)"
+            } else if (callerTag == CallerTag.COMPANY_BANK) {
+                reasons += "Official company/bank service header ($cleanSender)"
+            }
         }
 
         val spoken = when (callerTag) {
             CallerTag.PHISHING -> "Khatra! $channel par phishing scam message aaya hai. Link mat kholo aur OTP share mat karo."
             CallerTag.PROMOTION -> "Dhyan dein! $channel par company ka promotional offer message aaya hai."
             CallerTag.SPAM -> "Savdhaan! $channel par spam message aaya hai. Anjaan link par click mat karo."
-            CallerTag.COMPANY_BANK -> "$channel par company ya bank ka normal alert aaya hai. OTP kisi ko mat batana."
+            CallerTag.COMPANY_BANK -> "$channel par official company ya bank ka safe alert aaya hai."
             CallerTag.SAFE -> "$channel message safe lag raha hai."
         }
 
@@ -271,7 +328,8 @@ object SpamDetector {
             sender = cleanSender.ifBlank { "Unknown" },
             channel = channel,
             reasons = reasons.distinct().take(3),
-            spokenAlert = spoken
+            spokenAlert = spoken,
+            extractedUrls = originalUrls
         )
     }
 }

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,11 +42,26 @@ class MainActivity : AppCompatActivity() {
         }
         statusView = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 20, 0, 12)
+            setPadding(0, 20, 0, 10)
         }
         statsView = TextView(this).apply {
             textSize = 13f
-            setPadding(0, 0, 0, 28)
+            setPadding(0, 0, 0, 22)
+        }
+
+        val deepCheckBox = CheckBox(this).apply {
+            text = "Deep web verification + safe link redirect check"
+            isChecked = LinkInspector.isDeepResearchEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                LinkInspector.setDeepResearchEnabled(this@MainActivity, checked)
+            }
+        }
+        val autoDismissBox = CheckBox(this).apply {
+            text = "Auto-dismiss phishing notification banners (does not delete in-app chats)"
+            isChecked = LinkInspector.isAutoDismissEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                LinkInspector.setAutoDismissEnabled(this@MainActivity, checked)
+            }
         }
 
         val requestBtn = Button(this).apply {
@@ -53,9 +69,21 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { requestRequiredPermissions() }
         }
         val notifAccessBtn = Button(this).apply {
-            text = "2. Enable WhatsApp Notification Guard"
+            text = "2. Enable All-App Guard (WhatsApp, SMS, Insta, Telegram, Mail)"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+        val testYoutubeBtn = Button(this).apply {
+            text = "Test Official YouTube Link (Safe)"
+            setOnClickListener {
+                val sample = SpamDetector.analyze(
+                    sender = "YouTube",
+                    body = "Bhai ye YouTube video dekh lo https://youtu.be/dQw4w9WgXcQ",
+                    channel = "WhatsApp"
+                )
+                AlertNotifier.triggerAlert(this@MainActivity, sample, alertOnSafe = true)
+                updateStatus()
             }
         }
         val testCompanyBtn = Button(this).apply {
@@ -105,8 +133,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(title)
         root.addView(statusView)
         root.addView(statsView)
+        root.addView(deepCheckBox)
+        root.addView(autoDismissBox)
         root.addView(requestBtn)
         root.addView(notifAccessBtn)
+        root.addView(testYoutubeBtn)
         root.addView(testCompanyBtn)
         root.addView(testPromoBtn)
         root.addView(testPhishingBtn)
@@ -145,7 +176,11 @@ class MainActivity : AppCompatActivity() {
         val waGranted = isNotificationListenerEnabled()
 
         val smsLine = if (smsGranted) "SMS Guard: ACTIVE" else "SMS Guard: Needs permission (tap step 1)"
-        val waLine = if (waGranted) "WhatsApp Guard: ACTIVE" else "WhatsApp Guard: Off (tap step 2)"
+        val waLine = if (waGranted) {
+            "All-App Guard: ACTIVE (WhatsApp · SMS · Insta · Telegram · Mail)"
+        } else {
+            "All-App Guard: Off (tap step 2)"
+        }
         statusView.text = "$smsLine\n$waLine"
 
         val total = LearnedStore.totalLearned(this)
