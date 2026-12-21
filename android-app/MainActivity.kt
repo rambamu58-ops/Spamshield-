@@ -49,6 +49,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 22)
         }
 
+        val announceSafeBox = CheckBox(this).apply {
+            text = "Assistant mode: announce safe messages on all apps (WhatsApp, Insta, SMS, Mail)"
+            isChecked = LinkInspector.isSpeakAllSafeEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                LinkInspector.setSpeakAllSafeEnabled(this@MainActivity, checked)
+            }
+        }
         val deepCheckBox = CheckBox(this).apply {
             text = "Deep web verification + safe link redirect check"
             isChecked = LinkInspector.isDeepResearchEnabled(this@MainActivity)
@@ -133,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(title)
         root.addView(statusView)
         root.addView(statsView)
+        root.addView(announceSafeBox)
         root.addView(deepCheckBox)
         root.addView(autoDismissBox)
         root.addView(requestBtn)
@@ -174,17 +182,24 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
         val waGranted = isNotificationListenerEnabled()
+        val installedApps = AppRegistry.getInstalledAppNames(this)
+        val appsSummary = if (installedApps.isNotEmpty()) {
+            installedApps.joinToString(" · ")
+        } else {
+            "None detected"
+        }
 
         val smsLine = if (smsGranted) "SMS Guard: ACTIVE" else "SMS Guard: Needs permission (tap step 1)"
         val waLine = if (waGranted) {
-            "All-App Guard: ACTIVE (WhatsApp · SMS · Insta · Telegram · Mail)"
+            "All-App Assistant: ACTIVE"
         } else {
-            "All-App Guard: Off (tap step 2)"
+            "All-App Assistant: Off (tap step 2)"
         }
-        statusView.text = "$smsLine\n$waLine"
+        statusView.text = "$smsLine\n$waLine\nActive installed apps (${installedApps.size}): $appsSummary"
 
         val total = LearnedStore.totalLearned(this)
         val senders = LearnedStore.totalSenders(this)
-        statsView.text = "On-device memory: $total messages learned · $senders senders remembered"
+        val keywords = LearnedStore.totalKeywords(this)
+        statsView.text = "On-device AI brain: $total messages · $senders senders · $keywords patterns learned"
     }
 }

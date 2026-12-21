@@ -11,6 +11,36 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Android 11+ package visibility so SpamShield can auto-drop uninstalled apps -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.google.android.apps.messaging" />
+        <package android:name="com.samsung.android.messaging" />
+        <package android:name="com.android.mms" />
+        <package android:name="com.coloros.mms" />
+        <package android:name="com.oplus.mms" />
+        <package android:name="com.oneplus.mms" />
+        <package android:name="com.xiaomi.mms" />
+        <package android:name="com.miui.mms" />
+        <package android:name="com.vivo.mms" />
+        <package android:name="com.iqoo.mms" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.instagram.lite" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.facebook.mlite" />
+        <package android:name="com.snapchat.android" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.microsoft.office.outlook" />
+        <package android:name="com.yahoo.mobile.client.android.mail" />
+        <package android:name="com.linkedin.android" />
+        <package android:name="com.twitter.android" />
+        <package android:name="com.discord" />
+        <package android:name="org.thoughtcrime.securesms" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="SpamShield AI"
@@ -36,11 +66,22 @@
             </intent-filter>
         </receiver>
 
-        <!-- Monitors incoming WhatsApp / WhatsApp Business notifications -->
+        <!-- Monitors app install / uninstall events to keep active messaging list accurate -->
+        <receiver
+            android:name=".AppChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Monitors incoming notifications across WhatsApp, SMS/RCS, Instagram, Telegram, Messenger, Email, etc. -->
         <service
             android:name=".WhatsAppNotificationService"
             android:exported="true"
-            android:label="SpamShield WhatsApp Guard"
+            android:label="SpamShield All-App Guard"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

@@ -25,7 +25,8 @@ data class ScanReport(
     val channel: String,
     val reasons: List<String>,
     val spokenAlert: String,
-    val extractedUrls: List<String> = emptyList()
+    val extractedUrls: List<String> = emptyList(),
+    val messageType: String = "Safe Message"
 )
 
 object SpamDetector {
@@ -313,12 +314,35 @@ object SpamDetector {
             }
         }
 
-        val spoken = when (callerTag) {
-            CallerTag.PHISHING -> "Khatra! $channel par phishing scam message aaya hai. Link mat kholo aur OTP share mat karo."
-            CallerTag.PROMOTION -> "Dhyan dein! $channel par company ka promotional offer message aaya hai."
-            CallerTag.SPAM -> "Savdhaan! $channel par spam message aaya hai. Anjaan link par click mat karo."
-            CallerTag.COMPANY_BANK -> "$channel par official company ya bank ka safe alert aaya hai."
-            CallerTag.SAFE -> "$channel message safe lag raha hai."
+        val isOtpOrBank = Regex("""\b(otp|debited|credited|avl\s*bal|available\s*balance|card\s*xx|bank|transaction|upi)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val isOrderDelivery = Regex("""\b(order\s*(confirmed|shipped|delivered|id)|out\s*for\s*delivery|dispatch|swiggy|zomato|amazon|flipkart|blinkit|zepto|myntra|meesho)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val isVideoLink = allUrls.any {
+            val l = it.lowercase(Locale.ROOT)
+            l.contains("youtube.com") || l.contains("youtu.be") || l.contains("fb.watch") || l.contains("instagram.com/reel")
+        }
+
+        val messageType = when {
+            callerTag == CallerTag.PHISHING -> "Scam / Phishing"
+            callerTag == CallerTag.PROMOTION -> "Promotion / Offer"
+            callerTag == CallerTag.SPAM -> "Spam / Suspicious"
+            isOtpOrBank && (callerTag == CallerTag.COMPANY_BANK || !personalMobile) -> "OTP / Bank Alert"
+            isOrderDelivery -> "Order / Delivery"
+            isVideoLink -> "YouTube / Video Link"
+            trustedHostSeen != null -> "Official Link"
+            callerTag == CallerTag.COMPANY_BANK -> "Company / Service"
+            else -> "Personal / Safe Message"
+        }
+
+        val spoken = when (messageType) {
+            "Scam / Phishing" -> "Khatra! $channel par phishing scam message aaya hai. Link mat kholo aur OTP share mat karo."
+            "Promotion / Offer" -> "Dhyan dein! $channel par promotional offer message aaya hai."
+            "Spam / Suspicious" -> "Savdhaan! $channel par spam message aaya hai. Anjaan link par click mat karo."
+            "OTP / Bank Alert" -> "$channel par OTP ya bank alert aaya hai. Safe lag raha hai, OTP kisi ko mat batana."
+            "Order / Delivery" -> "$channel par order ya delivery update aaya hai. Safe message hai."
+            "YouTube / Video Link" -> "$channel par YouTube ya video link aaya hai. Safe message hai."
+            "Official Link" -> "$channel par official link aaya hai. Safe message hai."
+            "Company / Service" -> "$channel par company ka safe alert aaya hai."
+            else -> "$channel par $cleanSender se safe message aaya hai."
         }
 
         return ScanReport(
@@ -329,7 +353,8 @@ object SpamDetector {
             channel = channel,
             reasons = reasons.distinct().take(3),
             spokenAlert = spoken,
-            extractedUrls = originalUrls
+            extractedUrls = originalUrls,
+            messageType = messageType
         )
     }
 }

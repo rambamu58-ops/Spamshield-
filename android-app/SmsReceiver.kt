@@ -21,7 +21,7 @@ class SmsReceiver : BroadcastReceiver() {
         val fullBody = messages.joinToString("") { it.displayMessageBody ?: "" }.trim()
         if (fullBody.isBlank()) return
 
-        val learned = LearnedStore.predictSender(context, sender)
+        val learned = LearnedStore.predict(context, sender, fullBody)
 
         val report = SpamDetector.analyze(
             sender = sender,

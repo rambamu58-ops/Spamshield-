@@ -18,41 +18,14 @@ class WhatsAppNotificationService : NotificationListenerService() {
 
     private val executor = Executors.newSingleThreadExecutor()
 
-    private val appLabels = mapOf(
-        "com.whatsapp" to "WhatsApp",
-        "com.whatsapp.w4b" to "WhatsApp",
-        "com.google.android.apps.messaging" to "SMS",
-        "com.samsung.android.messaging" to "SMS",
-        "com.android.mms" to "SMS",
-        "com.coloros.mms" to "SMS",
-        "com.oplus.mms" to "SMS",
-        "com.oneplus.mms" to "SMS",
-        "com.xiaomi.mms" to "SMS",
-        "com.miui.mms" to "SMS",
-        "com.vivo.mms" to "SMS",
-        "com.iqoo.mms" to "SMS",
-        "com.instagram.android" to "Instagram",
-        "com.instagram.lite" to "Instagram",
-        "org.telegram.messenger" to "Telegram",
-        "org.telegram.messenger.web" to "Telegram",
-        "com.facebook.orca" to "Messenger",
-        "com.facebook.mlite" to "Messenger",
-        "com.snapchat.android" to "Snapchat",
-        "com.google.android.gm" to "Email",
-        "com.microsoft.office.outlook" to "Email",
-        "com.yahoo.mobile.client.android.mail" to "Email",
-        "com.linkedin.android" to "LinkedIn",
-        "com.twitter.android" to "X",
-        "com.discord" to "Discord",
-        "org.thoughtcrime.securesms" to "Signal"
-    )
-
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
 
-        val channel = appLabels[pkg] ?: return
+        // Dynamically verify app is supported AND currently installed (drops uninstalled apps automatically)
+        val channel = AppRegistry.getChannelLabel(pkg) ?: return
+        if (!AppRegistry.isInstalled(this, pkg)) return
         val notification = sbn.notification ?: return
 
         // Ignore group summary cards
@@ -88,7 +61,8 @@ class WhatsAppNotificationService : NotificationListenerService() {
 
         val notifKey = sbn.key
         val isSmsApp = channel == "SMS"
-        val learned = LearnedStore.predictSender(this, sender)
+        val announceSafe = isSmsApp || LinkInspector.isSpeakAllSafeEnabled(this)
+        val learned = LearnedStore.predict(this, sender, text)
         val initialReport = SpamDetector.analyze(
             sender = sender,
             body = text,
@@ -97,11 +71,11 @@ class WhatsAppNotificationService : NotificationListenerService() {
             learnedCount = learned?.count ?: 0
         )
 
-        // Show fast instant result right away
+        // Show fast instant assistant alert (tells you app + exact message type)
         AlertNotifier.triggerAlert(
             context = this,
             report = initialReport,
-            alertOnSafe = isSmsApp,
+            alertOnSafe = announceSafe,
             rawBody = text
         )
 
@@ -153,11 +127,19 @@ class WhatsAppNotificationService : NotificationListenerService() {
                     if (web.researchSummary.isNotBlank()) {
                         webReasons += web.researchSummary.take(140)
                     }
+                    val webMessageType = when (webTag) {
+                        CallerTag.PHISHING -> "Scam / Phishing"
+                        CallerTag.PROMOTION -> "Promotion / Offer"
+                        CallerTag.SPAM -> "Spam / Suspicious"
+                        CallerTag.COMPANY_BANK -> "OTP / Bank Alert"
+                        CallerTag.SAFE -> "Personal / Safe Message"
+                    }
                     val webReport = refined.copy(
                         verdict = web.verdict,
                         callerTag = webTag,
                         riskScore = web.riskScore,
                         reasons = webReasons.ifEmpty { refined.reasons },
+                        messageType = webMessageType,
                         spokenAlert = when (webTag) {
                             CallerTag.PHISHING -> "Khatra! Deep web check mein $channel par phishing threat mila hai."
                             CallerTag.PROMOTION -> "Dhyan dein! $channel par promotional message mila hai."

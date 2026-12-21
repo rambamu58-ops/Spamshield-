@@ -82,8 +82,8 @@ object AlertNotifier {
             return
         }
 
-        // Always remember scanned sender locally for on-device learning
-        LearnedStore.record(context, report.sender, report.callerTag)
+        // Always remember scanned sender + keywords locally for on-device AI learning
+        LearnedStore.record(context, report.sender, report.callerTag, rawBody)
 
         if (report.verdict == Verdict.SAFE && !alertOnSafe) return
 
@@ -131,7 +131,7 @@ object AlertNotifier {
             Verdict.SPAM -> "⚠️"
             Verdict.SAFE -> "✅"
         }
-        val title = "$statusIcon ${report.callerTag.label} (${report.riskScore}/100) · ${report.channel}"
+        val title = "$statusIcon ${report.messageType} (${report.riskScore}/100) · ${report.channel}"
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
