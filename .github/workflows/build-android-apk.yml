@@ -1,4 +1,4 @@
-name: Build SpamShield AI Android APK
+name: Build SpamShield AI Android Release & APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -22,22 +22,39 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Assemble Android Gradle project
+      - name: Decode optional Play Store signing keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/upload-keystore.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/upload-keystore.jks" >> "$GITHUB_ENV"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble Play-Store-ready Android project
         run: |
           set -euo pipefail
           rm -rf build-apk
           mkdir -p build-apk/app/src/main/java/com/spamshield/ai
           mkdir -p build-apk/app/src/main/res/values
+          mkdir -p build-apk/app/src/main/res/drawable
+          mkdir -p build-apk/app/src/main/res/mipmap-anydpi-v26
 
           # Copy Kotlin source files directly from android-app/
           cp android-app/*.kt build-apk/app/src/main/java/com/spamshield/ai/
+          # Exclude legacy SMS BroadcastReceiver so the Play Store build stays free of restricted SMS code
+          rm -f build-apk/app/src/main/java/com/spamshield/ai/SmsReceiver.kt
 
           # Copy manifest and strip legacy package attribute (AGP 8+ uses namespace)
           sed 's/ package="com.spamshield.ai"//' android-app/AndroidManifest.xml > build-apk/app/src/main/AndroidManifest.xml
@@ -78,7 +95,13 @@ jobs:
           }
           EOF
 
-          # App build.gradle.kts
+          # ProGuard / R8 rules
+          cat <<'EOF' > build-apk/app/proguard-rules.pro
+          -keep class com.spamshield.ai.** { *; }
+          -dontwarn org.json.**
+          EOF
+
+          # App build.gradle.kts (API 35 for Google Play Store)
           cat <<'EOF' > build-apk/app/build.gradle.kts
           plugins {
               id("com.android.application")
@@ -87,19 +110,40 @@ jobs:
 
           android {
               namespace = "com.spamshield.ai"
-              compileSdk = 34
+              compileSdk = 35
 
               defaultConfig {
                   applicationId = "com.spamshield.ai"
                   minSdk = 26
-                  targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  targetSdk = 35
+                  versionCode = 2
+                  versionName = "1.1.0"
+              }
+
+              signingConfigs {
+                  val ksPath = System.getenv("KEYSTORE_PATH")
+                  if (!ksPath.isNullOrBlank()) {
+                      create("release") {
+                          storeFile = file(ksPath)
+                          storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                          keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                          keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                      }
+                  }
               }
 
               buildTypes {
                   release {
-                      isMinifyEnabled = false
+                      isMinifyEnabled = true
+                      isShrinkResources = true
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                      val releaseSign = signingConfigs.findByName("release")
+                      if (releaseSign != null) {
+                          signingConfig = releaseSign
+                      }
                   }
               }
 
@@ -121,7 +165,7 @@ jobs:
           }
           EOF
 
-          # Minimal strings resource
+          # App strings resource
           cat <<'EOF' > build-apk/app/src/main/res/values/strings.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
@@ -129,13 +173,71 @@ jobs:
           </resources>
           EOF
 
-      - name: Build Debug APK
+          # Adaptive vector launcher icon (emerald shield + check)
+          cat <<'EOF' > build-apk/app/src/main/res/drawable/ic_launcher_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#065F46"
+                  android:pathData="M0,0h108v108h-108z" />
+          </vector>
+          EOF
+
+          cat <<'EOF' > build-apk/app/src/main/res/drawable/ic_launcher_foreground.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#10B981"
+                  android:pathData="M54,22 L78,32 L78,52 C78,68 67,80 54,86 C41,80 30,68 30,52 L30,32 Z" />
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M54,28 L72,36 L72,52 C72,64 63,74 54,79 C45,74 36,64 36,52 L36,36 Z" />
+              <path
+                  android:fillColor="#065F46"
+                  android:pathData="M49.5,63 L39.5,53 L43,49.5 L49.5,56 L65,40.5 L68.5,44 Z" />
+          </vector>
+          EOF
+
+          cat <<'EOF' > build-apk/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          cp build-apk/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml build-apk/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: Build Debug APK (for quick testing)
         working-directory: build-apk
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload downloadable APK
+      - name: Build Play Store Release Bundle (AAB)
+        working-directory: build-apk
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle bundleRelease --no-daemon
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: SpamShield-AI-APK
           path: build-apk/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload Play Store Bundle (AAB)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpamShield-AI-PlayStore-AAB
+          path: build-apk/app/build/outputs/bundle/release/app-release.aab
           retention-days: 30

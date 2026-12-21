@@ -2,16 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.spamshield.ai">
 
-    <!-- Required for automatic SMS detection -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
-
-    <!-- Required for vibration, popup alert banners, and optional web lookup -->
+    <!-- Play Store Compliant Edition:
+         Uses NotificationListenerService (no restricted RECEIVE_SMS / READ_SMS permissions)
+         so SMS/RCS, WhatsApp, Instagram, Telegram, Messenger, Email, and more are all covered
+         while staying aligned with Google Play's SMS/Call Log policy. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Android 11+ package visibility so SpamShield can auto-drop uninstalled apps -->
+    <!-- Android 11+ package visibility so SpamShield automatically drops uninstalled apps -->
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
@@ -43,8 +42,11 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="SpamShield AI"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
         <activity
@@ -56,17 +58,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Intercepts incoming SMS messages instantly (Truecaller-style) -->
-        <receiver
-            android:name=".SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Monitors app install / uninstall events to keep active messaging list accurate -->
+        <!-- Keeps active installed messaging app list updated automatically -->
         <receiver
             android:name=".AppChangeReceiver"
             android:exported="false">

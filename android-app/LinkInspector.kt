@@ -14,7 +14,7 @@ import java.util.Locale
 /**
  * Safely inspects links WITHOUT downloading or executing webpages/files (HEAD-only redirect tracing),
  * and optionally calls your SpamShield AI server endpoint for 2-stage Google Search verification.
- * No API key is stored inside the APK.
+ * Offline-first by default for Play Store privacy compliance; no API key is stored inside the APK.
  */
 object LinkInspector {
 
@@ -22,8 +22,19 @@ object LinkInspector {
     private const val KEY_AUTO_DISMISS = "auto_dismiss_phishing"
     private const val KEY_DEEP_RESEARCH = "deep_research_enabled"
     private const val KEY_SPEAK_ALL_SAFE = "speak_all_safe"
+    private const val KEY_DISCLOSURE_ACCEPTED = "prominent_disclosure_accepted"
     private const val KEY_SERVER_URL = "research_server_url"
+
+    // Replace with your own custom production domain before publishing commercially
     const val DEFAULT_SERVER_URL = "https://ais-pre-szch7crr4waphi4zanrlgg-433763953523.asia-east1.run.app"
+    const val PRIVACY_POLICY_URL = "$DEFAULT_SERVER_URL/privacy"
+
+    fun isDisclosureAccepted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_ACCEPTED, false)
+
+    fun setDisclosureAccepted(context: Context, accepted: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DISCLOSURE_ACCEPTED, accepted).apply()
+    }
 
     fun isSpeakAllSafeEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SPEAK_ALL_SAFE, true)
@@ -39,8 +50,9 @@ object LinkInspector {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO_DISMISS, enabled).apply()
     }
 
+    // Default OFF for Play Store privacy compliance: zero message data leaves the phone unless user opts in
     fun isDeepResearchEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEEP_RESEARCH, true)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEEP_RESEARCH, false)
 
     fun setDeepResearchEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DEEP_RESEARCH, enabled).apply()
@@ -49,11 +61,16 @@ object LinkInspector {
     fun getServerUrl(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
 
+    fun clearSettings(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     /**
      * Safely follows up to 4 HTTP redirects using HEAD requests only (no HTML/JS/file downloads)
      * to reveal the true destination hidden behind shortened links.
      */
     fun resolveRedirects(rawUrl: String): String {
+        if (!isDeepResearchEnabledSafeUrl(rawUrl)) return rawUrl
         var current = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) {
             rawUrl
         } else {
@@ -74,7 +91,8 @@ object LinkInspector {
             try {
                 val url = URL(current)
                 val scheme = url.protocol.lowercase(Locale.ROOT)
-                if (scheme != "http" && scheme != "https") break
+                // HTTPS-only safe redirect resolution (cleartext traffic is disabled)
+                if (scheme != "https") break
 
                 val httpConn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "HEAD"
@@ -101,6 +119,11 @@ object LinkInspector {
         return current
     }
 
+    private fun isDeepResearchEnabledSafeUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        return trimmed.isNotEmpty() && !trimmed.contains(" ")
+    }
+
     data class ServerResearchResult(
         val verdict: Verdict,
         val riskScore: Int,
@@ -112,6 +135,7 @@ object LinkInspector {
     /**
      * Calls SpamShield AI backend /api/scan-message (Google Search grounding + Gemini)
      * safely over HTTPS without storing any API key on the phone.
+     * Only invoked when the user explicitly opts into Deep Web Verification.
      */
     fun callDeepResearch(
         context: Context,

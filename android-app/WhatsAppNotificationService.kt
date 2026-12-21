@@ -96,7 +96,7 @@ class WhatsAppNotificationService : NotificationListenerService() {
             host.isNotBlank() && !SpamDetector.isTrustedHost(host)
         }
 
-        if (hasUntrustedUrl || initialReport.verdict != Verdict.SAFE) {
+        if (LinkInspector.isDeepResearchEnabled(this) && (hasUntrustedUrl || initialReport.verdict != Verdict.SAFE)) {
             val svc = this@WhatsAppNotificationService
             executor.execute {
                 // Step 1: Safe HEAD-only redirect resolution (peeks inside shortened links)

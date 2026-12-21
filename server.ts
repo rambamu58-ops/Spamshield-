@@ -364,6 +364,62 @@ app.post("/api/check-link", async (req, res) => {
   }
 });
 
+app.get("/privacy", (_req, res) => {
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Privacy Policy — SpamShield AI</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#111827;background:#f9fafb}
+    .card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:28px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+    h1{margin:0 0 6px;font-size:1.75rem;color:#0f172a}
+    h2{margin:24px 0 8px;font-size:1.15rem;color:#0f172a}
+    p,li{color:#374151;font-size:.97rem}
+    .meta{color:#6b7280;font-size:.875rem;margin-bottom:20px}
+    a{color:#059669}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>SpamShield AI — Privacy Policy</h1>
+    <p class="meta">Effective Date: December 20, 2026</p>
+    <p>SpamShield AI is designed as a privacy-first spam and phishing assistant. We do <strong>not</strong> sell your data, show third-party ads, or upload your contacts.</p>
+
+    <h2>1. Information Accessed</h2>
+    <ul>
+      <li><strong>Android Notification Access (optional, user-enabled):</strong> Reads incoming notification sender names and message text from installed messaging apps (such as WhatsApp, SMS/RCS, Instagram, Telegram, Messenger, Snapchat, Email, LinkedIn, X, Discord, and Signal) solely to detect spam, phishing links, and message categories in real time.</li>
+      <li><strong>On-device learning data:</strong> Sender reputation counters and generalized keyword patterns are stored locally on your device using Android SharedPreferences.</li>
+      <li><strong>Web app clipboard check (optional, permission-gated):</strong> Only runs when you explicitly paste text or enable clipboard checking.</li>
+    </ul>
+
+    <h2>2. Offline-First &amp; Optional Cloud Verification</h2>
+    <p>By default, all Android message scanning and learning happen <strong>100% locally on your device</strong>. Zero message contents leave your phone unless you explicitly enable <em>Optional: Cloud Deep Web Verification</em> (or submit text/URLs manually in the web app). When enabled, suspicious text or URLs are transmitted over encrypted HTTPS solely to verify links and known scam reports; we do not permanently store submitted messages on our servers.</p>
+
+    <h2>3. Permissions Used</h2>
+    <ul>
+      <li><strong>Notification Access (NotificationListenerService):</strong> Core feature to read incoming messaging alerts and announce message types.</li>
+      <li><strong>Notifications &amp; Vibration:</strong> To display heads-up safety alerts and vibrate for suspicious messages.</li>
+      <li><strong>Internet (optional):</strong> Used only when you opt into Cloud Deep Web Verification or use the web scanner.</li>
+      <li><strong>No restricted SMS/Call Log permissions:</strong> The Play Store Edition does not request <code>READ_SMS</code> or <code>RECEIVE_SMS</code>.</li>
+    </ul>
+
+    <h2>4. Data Retention &amp; Deletion</h2>
+    <p>All learned patterns stay solely on your device. You can permanently erase all locally stored data at any time by tapping <strong>Delete All Local Learned Data</strong> inside the SpamShield AI app, or by uninstalling the app.</p>
+
+    <h2>5. Children's Privacy</h2>
+    <p>SpamShield AI is not directed at children under 13 and does not knowingly collect personal information from children.</p>
+
+    <h2>6. Contact</h2>
+    <p>If you have questions about this Privacy Policy or data safety practices, please contact the developer at the support email listed on the Google Play Store listing.</p>
+    <p style="margin-top:24px"><a href="/">← Back to SpamShield AI</a></p>
+  </main>
+</body>
+</html>`);
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const { createServer } = await import("vite");
