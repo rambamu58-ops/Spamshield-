@@ -59,11 +59,14 @@ class WhatsAppNotificationService : NotificationListenerService() {
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = notification.extras ?: return
+        val convTitle: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        } else {
+            null
+        }
         val sender = (
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-                ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
-                } else null
+                ?: convTitle
                 ?: "Unknown"
             ).trim()
 
@@ -120,6 +123,7 @@ class WhatsAppNotificationService : NotificationListenerService() {
         }
 
         if (hasUntrustedUrl || initialReport.verdict != Verdict.SAFE) {
+            val svc = this@WhatsAppNotificationService
             executor.execute {
                 // Step 1: Safe HEAD-only redirect resolution (peeks inside shortened links)
                 val resolved = initialReport.extractedUrls.map { LinkInspector.resolveRedirects(it) }
@@ -133,7 +137,7 @@ class WhatsAppNotificationService : NotificationListenerService() {
                 )
 
                 // Step 2: Optional live Google Search verification via SpamShield AI server
-                val web = LinkInspector.callDeepResearch(this, channel, sender, text)
+                val web = LinkInspector.callDeepResearch(svc, channel, sender, text)
                 if (web != null) {
                     val webTag = when {
                         web.verdict == Verdict.PHISHING -> CallerTag.PHISHING
@@ -164,7 +168,7 @@ class WhatsAppNotificationService : NotificationListenerService() {
                     // Notify update if verdict changed OR phishing confirmed
                     if (webReport.verdict != initialReport.verdict || webReport.verdict == Verdict.PHISHING) {
                         AlertNotifier.triggerAlert(
-                            context = this,
+                            context = svc,
                             report = webReport,
                             alertOnSafe = true,
                             rawBody = "" // Skip dedup so refined verdict displays
@@ -172,7 +176,7 @@ class WhatsAppNotificationService : NotificationListenerService() {
                     }
                 } else if (refined.verdict != initialReport.verdict) {
                     AlertNotifier.triggerAlert(
-                        context = this,
+                        context = svc,
                         report = refined,
                         alertOnSafe = true,
                         rawBody = ""

@@ -68,17 +68,18 @@ object LinkInspector {
                 val scheme = url.protocol.lowercase(Locale.ROOT)
                 if (scheme != "http" && scheme != "https") break
 
-                conn = (url.openConnection() as HttpURLConnection).apply {
+                val httpConn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "HEAD"
                     instanceFollowRedirects = false
                     connectTimeout = 2500
                     readTimeout = 2500
                     setRequestProperty("User-Agent", "SpamShieldAI-LinkInspector/1.0")
                 }
+                conn = httpConn
 
-                val code = conn.responseCode
+                val code = httpConn.responseCode
                 if (code in 300..399) {
-                    val location = conn.getHeaderField("Location") ?: break
+                    val location = httpConn.getHeaderField("Location") ?: break
                     current = URL(url, location).toString()
                 } else {
                     break
@@ -117,13 +118,14 @@ object LinkInspector {
         var conn: HttpURLConnection? = null
         return try {
             val endpoint = URL("$base/api/scan-message")
-            conn = (endpoint.openConnection() as HttpURLConnection).apply {
+            val httpConn = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 6000
                 readTimeout = 15000
                 setRequestProperty("Content-Type", "application/json")
             }
+            conn = httpConn
 
             val payload = JSONObject().apply {
                 put("channel", if (channel in setOf("SMS", "WhatsApp", "Email")) channel else "WhatsApp")
@@ -132,13 +134,13 @@ object LinkInspector {
                 put("linkReport", JSONArray())
             }
 
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+            OutputStreamWriter(httpConn.outputStream, Charsets.UTF_8).use { writer ->
                 writer.write(payload.toString())
             }
 
-            if (conn.responseCode !in 200..299) return null
+            if (httpConn.responseCode !in 200..299) return null
 
-            val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
+            val responseText = BufferedReader(InputStreamReader(httpConn.inputStream, Charsets.UTF_8)).use {
                 it.readText()
             }
             val json = JSONObject(responseText)
